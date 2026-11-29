@@ -43,7 +43,7 @@ pub async fn download_file_with_client(client: &reqwest::Client, url: &str, file
     download_file_checked(client, url, file_path, None).await
 }
 
-fn hex_digest(bytes: impl AsRef<[u8]>) -> String {
+pub(crate) fn hex_digest(bytes: impl AsRef<[u8]>) -> String {
     bytes.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -83,48 +83,54 @@ pub async fn download_file_checked(
     tokio::fs::create_dir_all(parent_dir).await
         .map_err(|e| format!("Failed to create parent directory {}: {}", parent_dir.display(), e))?;
 
-    let tmp_path = file_path.with_extension("vc.tmp");
-    let mut tmp_file = tokio::fs::File::create(&tmp_path)
-        .await
-        .map_err(|e| format!("Failed to create temp file {}: {}", tmp_path.display(), e))?;
+    let tmp_path = file_path.with_extension(format!("{}.vc.tmp", uuid::Uuid::new_v4()));
+    let result = async {
+        let mut tmp_file = tokio::fs::File::create(&tmp_path)
+            .await
+            .map_err(|e| format!("Failed to create temp file {}: {}", tmp_path.display(), e))?;
 
-    // Stream chunk-by-chunk instead of buffering the whole body: with 50-100 downloads
-    // running in parallel, buffering full files (mods/assets can be 100+ MB) caused
-    // multi-GB memory spikes.
-    let mut hasher = Sha1::new();
-    while let Some(chunk) = response.chunk().await
-        .map_err(|e| format!("Failed to read response bytes from {}: {}", url, e))?
-    {
-        if expected_sha1.is_some() {
-            hasher.update(&chunk);
+        // Stream chunk-by-chunk instead of buffering the whole body: with 50-100 downloads
+        // running in parallel, buffering full files (mods/assets can be 100+ MB) caused
+        // multi-GB memory spikes.
+        let mut hasher = Sha1::new();
+        while let Some(chunk) = response.chunk().await
+            .map_err(|e| format!("Failed to read response bytes from {}: {}", url, e))?
+        {
+            if expected_sha1.is_some() {
+                hasher.update(&chunk);
+            }
+            tmp_file.write_all(&chunk).await
+                .map_err(|e| format!("Failed to write bytes to {}: {}", tmp_path.display(), e))?;
         }
-        tmp_file.write_all(&chunk).await
-            .map_err(|e| format!("Failed to write bytes to {}: {}", tmp_path.display(), e))?;
-    }
 
-    tmp_file
-        .flush()
-        .await
-        .map_err(|e| format!("Failed to flush temp file {}: {}", tmp_path.display(), e))?;
-    tmp_file
-        .sync_all()
-        .await
-        .map_err(|e| format!("Failed to sync temp file {}: {}", tmp_path.display(), e))?;
-    drop(tmp_file);
+        tmp_file
+            .flush()
+            .await
+            .map_err(|e| format!("Failed to flush temp file {}: {}", tmp_path.display(), e))?;
+        tmp_file
+            .sync_all()
+            .await
+            .map_err(|e| format!("Failed to sync temp file {}: {}", tmp_path.display(), e))?;
+        drop(tmp_file);
 
-    if let Some(expected) = expected_sha1 {
-        let actual = hex_digest(hasher.finalize());
-        if !actual.eq_ignore_ascii_case(expected) {
-            let _ = tokio::fs::remove_file(&tmp_path).await;
-            return Err(format!("Checksum mismatch for {}: expected {}, got {}", url, expected, actual));
+        if let Some(expected) = expected_sha1 {
+            let actual = hex_digest(hasher.finalize());
+            if !actual.eq_ignore_ascii_case(expected) {
+                return Err(format!("Checksum mismatch for {}: expected {}, got {}", url, expected, actual));
+            }
         }
+
+        tokio::fs::rename(&tmp_path, file_path)
+            .await
+            .map_err(|e| format!("Failed to move temp file to {}: {}", file_path.display(), e))?;
+
+        Ok(())
     }
-
-    tokio::fs::rename(&tmp_path, file_path)
-        .await
-        .map_err(|e| format!("Failed to move temp file to {}: {}", file_path.display(), e))?;
-
-    Ok(())
+    .await;
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&tmp_path).await;
+    }
+    result
 }
 
 /// Delay before retry `attempt` (1-based): exponential backoff (1s, 2s, 4s, ...) capped at
@@ -199,9 +205,22 @@ fn client_jar_checksum(version_json: &str) -> (Option<String>, Option<u64>) {
         .unwrap_or_default()
 }
 
+fn metadata_matches_hash(metadata: &[u8], expected: &str) -> bool {
+    use sha1::{Digest, Sha1};
+    hex_digest(Sha1::digest(metadata)).eq_ignore_ascii_case(expected)
+}
+
 pub(crate) async fn load_minecraft_version_json(
     instance_dir: &Path,
     mc_version: &str,
+) -> Result<String, String> {
+    read_minecraft_version_json(instance_dir, mc_version, false).await
+}
+
+async fn read_minecraft_version_json(
+    instance_dir: &Path,
+    mc_version: &str,
+    refresh: bool,
 ) -> Result<String, String> {
     if mc_version.is_empty()
         || matches!(mc_version, "." | "..")
@@ -225,8 +244,12 @@ pub(crate) async fn load_minecraft_version_json(
             .unwrap_or(false)
     };
 
-    if let Ok(text) = tokio::fs::read_to_string(&json_path).await {
-        if matches_version(&text) {
+    let cached = tokio::fs::read_to_string(&json_path)
+        .await
+        .ok()
+        .filter(|text| matches_version(text));
+    if !refresh {
+        if let Some(text) = cached {
             return Ok(text);
         }
     }
@@ -235,6 +258,7 @@ pub(crate) async fn load_minecraft_version_json(
     struct ManifestEntry {
         id: String,
         url: String,
+        sha1: String,
     }
 
     #[derive(serde::Deserialize)]
@@ -260,17 +284,28 @@ pub(crate) async fn load_minecraft_version_json(
         .find(|entry| entry.id == mc_version)
         .ok_or_else(|| format!("Minecraft version {mc_version} not found in Mojang manifest"))?;
 
-    let text = async {
+    // Mojang can replace metadata without changing the Minecraft version ID.
+    if let Some(text) = cached {
+        if metadata_matches_hash(text.as_bytes(), &entry.sha1) {
+            return Ok(text);
+        }
+    }
+
+    let bytes = async {
         client
             .get(entry.url)
             .send()
             .await?
             .error_for_status()?
-            .text()
+            .bytes()
             .await
     }
     .await
     .map_err(|error| format!("Failed to fetch Minecraft {mc_version} metadata: {error}"))?;
+    if !metadata_matches_hash(&bytes, &entry.sha1) {
+        return Err(format!("Checksum mismatch for Minecraft {mc_version} metadata"));
+    }
+    let text = String::from_utf8(bytes.to_vec()).map_err(|error| error.to_string())?;
     if !matches_version(&text) {
         return Err(format!("Invalid metadata for Minecraft {mc_version}"));
     }
@@ -295,7 +330,7 @@ pub(crate) async fn load_minecraft_version_json(
 }
 
 pub async fn ensure_minecraft_client_present(instance_dir: &Path, mc_version: &str) -> Result<(), String> {
-    let version_json = load_minecraft_version_json(instance_dir, mc_version).await?;
+    let version_json = read_minecraft_version_json(instance_dir, mc_version, true).await?;
     let jar_path = instance_dir.join("versions").join(mc_version).join(format!("{mc_version}.jar"));
     let (jar_sha1, jar_size) = client_jar_checksum(&version_json);
     if !jar_path.exists() || !size_matches(&jar_path, jar_size) {
@@ -334,7 +369,7 @@ fn bulk_download_client() -> Result<reqwest::Client, String> {
         .map_err(|e| format!("Failed to build HTTP client: {}", e))
 }
 
-/// Downloads `(url, destination)` pairs in parallel. Individual failures are logged, not fatal.
+/// Downloads the required artifacts in parallel and reports failures before launch.
 async fn download_all(downloads: Vec<(String, PathBuf, Option<String>)>, label: &str) -> Result<(), String> {
     use futures_util::stream::{self, StreamExt};
 
@@ -353,13 +388,33 @@ async fn download_all(downloads: Vec<(String, PathBuf, Option<String>)>, label: 
         .collect()
         .await;
 
-    for error in results.into_iter().filter_map(Result::err) {
-        log::warn!("Error downloading {}: {}", label, error);
+    if let Some(error) = results.into_iter().find_map(Result::err) {
+        return Err(format!("Error downloading {label}: {error}"));
     }
     Ok(())
 }
 
-/// Libraries of a version JSON that apply to this platform and are not on disk yet.
+fn library_matches(path: &Path, size: Option<u64>, expected_sha1: Option<&str>) -> bool {
+    use sha1::{Digest, Sha1};
+    use std::io::Read;
+
+    if !size_matches(path, size) {
+        return false;
+    }
+    let Some(expected) = expected_sha1 else { return true };
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    let mut hash = Sha1::new();
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => return hex_digest(hash.finalize()).eq_ignore_ascii_case(expected),
+            Ok(count) => hash.update(&buffer[..count]),
+            Err(_) => return false,
+        }
+    }
+}
+
+/// Libraries for this platform that are absent or fail integrity checks.
 async fn missing_libraries(instance_dir: &Path, json_path: &Path) -> Result<Vec<(String, PathBuf, Option<String>)>, String> {
     #[derive(serde::Deserialize)]
     struct VersionJson { libraries: Vec<crate::versions::Library> }
@@ -369,16 +424,28 @@ async fn missing_libraries(instance_dir: &Path, json_path: &Path) -> Result<Vec<
     let os_name = crate::utils::minecraft_os_name();
     let os_arch = crate::utils::minecraft_os_arch();
 
-    let mut missing = Vec::new();
-    for lib in &vj.libraries {
-        if !crate::versions::is_library_allowed(lib, os_name, os_arch) { continue; }
-        let Some(artifact) = lib.downloads.as_ref().and_then(|d| d.artifact.as_ref()) else { continue };
-        let lib_path = instance_dir.join("libraries").join(&artifact.path);
-        if !size_matches(&lib_path, artifact.size) {
-            missing.push((artifact.url.clone(), lib_path, artifact.sha1.clone()));
+    let libraries_dir = instance_dir.join("libraries");
+    tokio::task::spawn_blocking(move || {
+        let mut missing = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for lib in vj.libraries {
+            if !crate::versions::is_library_allowed(&lib, os_name, os_arch) {
+                continue;
+            }
+            let Some(artifact) = lib.downloads.and_then(|downloads| downloads.artifact) else {
+                continue;
+            };
+            let path = libraries_dir.join(artifact.path);
+            if seen.insert(path.clone())
+                && !library_matches(&path, artifact.size, artifact.sha1.as_deref())
+            {
+                missing.push((artifact.url, path, artifact.sha1));
+            }
         }
-    }
-    Ok(missing)
+        missing
+    })
+    .await
+    .map_err(|error| format!("Failed to check Minecraft libraries: {error}"))
 }
 
 pub async fn ensure_version_libraries(instance_dir: &Path, mc_version: &str) -> Result<(), String> {
@@ -429,8 +496,6 @@ async fn install_fabric(minecraft_version: &str, fabric_version: &str, instance_
     let profile_json = get_fabric_profile_json(minecraft_version, fabric_version).await?;
     download_fabric_libraries(&profile_json, &libraries_dir).await?;
     run_fabric_installer(&installer_path, instance_dir, minecraft_version, fabric_version).await?;
-    ensure_minecraft_client_present(instance_dir, minecraft_version).await?;
-    
     // Find the version_id created by the installer
     Ok(find_version_id_in_versions_dir(instance_dir, "fabric"))
 }
@@ -672,6 +737,17 @@ pub async fn ensure_assets_present(
 #[cfg(test)]
 mod tests {
     use super::{asset_object_path, client_jar_checksum, download_parallelism, hex_digest, normalize_install_path, size_matches, unique_asset_hashes};
+
+    #[test]
+    fn library_check_rejects_a_same_size_corruption() {
+        let path = std::env::temp_dir().join(format!("valthorne-library-{}", uuid::Uuid::new_v4()));
+        let checksum = "a9993e364706816aba3e25717850c26c9cd0d89d";
+        std::fs::write(&path, b"abc").unwrap();
+        assert!(super::library_matches(&path, Some(3), Some(checksum)));
+        std::fs::write(&path, b"xyz").unwrap();
+        assert!(!super::library_matches(&path, Some(3), Some(checksum)));
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn keeps_manifest_declared_placement() {

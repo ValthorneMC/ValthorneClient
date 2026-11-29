@@ -271,8 +271,12 @@ fn heap_sizes_mb(min_ram_gb: f64, max_ram_gb: f64) -> (u32, u32) {
 ///
 /// Left alone they extract into the system temp dir, which many Linux setups mount
 /// `noexec`; loading the library from there fails with an `UnsatisfiedLinkError`.
-pub fn get_runtime_dir_jvm_args(instance_dir: &Path) -> Vec<String> {
-	let natives = instance_dir.join("natives");
+pub fn get_runtime_dir_jvm_args(instance_dir: &Path, metadata: &[u8]) -> Vec<String> {
+	use sha1::{Digest, Sha1};
+
+	// Keep extracted libraries tied to the metadata that selected their JARs.
+	let revision = crate::instances::hex_digest(Sha1::digest(metadata));
+	let natives = instance_dir.join("natives").join(revision);
 	let _ = std::fs::create_dir_all(&natives);
 	let natives = natives.to_string_lossy();
 
@@ -377,11 +381,13 @@ mod tests {
 	#[test]
 	fn natives_are_extracted_inside_the_instance() {
 		let dir = std::env::temp_dir().join(format!("valthorne-test-natives-{}", std::process::id()));
-		let args = get_runtime_dir_jvm_args(&dir);
-		let natives = dir.join("natives");
+		let args = get_runtime_dir_jvm_args(&dir, b"");
+		let natives = dir.join("natives").join("da39a3ee5e6b4b0d3255bfef95601890afd80709");
 		assert!(natives.is_dir());
 		assert!(args.contains(&format!("-Dorg.lwjgl.system.SharedLibraryExtractPath={}", natives.to_string_lossy())));
 		assert!(args.iter().all(|a| a.starts_with("-D")));
+		let updated_args = get_runtime_dir_jvm_args(&dir, b"updated metadata");
+		assert_ne!(args[0], updated_args[0]);
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 

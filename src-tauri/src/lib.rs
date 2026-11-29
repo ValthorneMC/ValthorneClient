@@ -151,7 +151,11 @@ async fn launch_minecraft_with_auth(
     
     let mut jvm_args = crate::launcher::build_minecraft_jvm_args(min_ram, max_ram, &gc_config, &jvm_args_config)?;
     
-    jvm_args.extend(crate::launcher::get_runtime_dir_jvm_args(&instance_dir));
+    let vanilla_metadata_path = instance_dir.join("versions").join(minecraft_version)
+        .join(format!("{minecraft_version}.json"));
+    let vanilla_metadata = tokio::fs::read(&vanilla_metadata_path).await
+        .map_err(|error| format!("Failed to read Minecraft version metadata: {error}"))?;
+    jvm_args.extend(crate::launcher::get_runtime_dir_jvm_args(&instance_dir, &vanilla_metadata));
     jvm_args.extend(crate::launcher::get_mod_loader_jvm_args(&instance_dir));
     
 
