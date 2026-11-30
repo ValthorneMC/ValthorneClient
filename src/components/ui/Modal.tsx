@@ -40,7 +40,7 @@ function ModalActionButton({ label, onClick, variant = "primary", disabled }: Mo
     <button
       onClick={onClick}
       disabled={disabled}
-      className={`px-6 py-3 rounded-xl border-2 font-semibold transition-all duration-300 hover:scale-105 active:scale-95 disabled:opacity-50 disabled:pointer-events-none cursor-pointer ${textClass}`}
+      className={`px-6 py-3 rounded-xl border-2 font-semibold transition-all duration-300 hover:scale-105 active:scale-95 disabled:opacity-50 disabled:pointer-events-none ${textClass}`}
       style={{
         borderColor: `rgba(${rgb}, 0.5)`,
         background: `linear-gradient(135deg, rgba(${rgb}, 0.18) 0%, rgba(0, 0, 0, 0.5) 100%)`,
