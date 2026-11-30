@@ -44,8 +44,11 @@ const UserProfile: React.FC<UserProfileProps> = ({
         {accounts.map((account) => (
           <div key={account.id} className="relative">
             <Tooltip content={account.user.username} side="top">
-              <div
-                className={`w-8 h-8 rounded-xl border-2 cursor-pointer transition-all duration-300 ease-out select-none overflow-hidden ${
+              <button
+                type="button"
+                aria-label={account.user.username}
+                aria-pressed={account.id === currentAccount?.id}
+                className={`w-8 h-8 rounded-xl border-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d4af37] transition-all duration-300 ease-out select-none overflow-hidden ${
                   account.id === currentAccount?.id
                     ? 'border-[#d4af37] shadow-lg neon-glow-cyan scale-110'
                     : 'border-white/20 hover:border-[#d4af37]/50 hover:scale-105'
@@ -63,7 +66,7 @@ const UserProfile: React.FC<UserProfileProps> = ({
                   overlay={true}
                   className="w-full h-full object-cover"
                 />
-              </div>
+              </button>
             </Tooltip>
             
             {account.id === currentAccount?.id && (
@@ -76,10 +79,11 @@ const UserProfile: React.FC<UserProfileProps> = ({
       
       <Tooltip content={t('account.add')} side="top">
         <Button
+          aria-label={t('account.add')}
           onClick={onAddAccount}
           size="sm"
           variant="ghost"
-          className="w-8 h-8 p-0 text-white/60 hover:text-white glass-light hover:bg-white/10 rounded-xl border border-white/10 hover:border-[#d4af37]/30 cursor-pointer select-none transition-all duration-300 ease-out hover:scale-105"
+          className="w-8 h-8 p-0 text-white/60 hover:text-white glass-light hover:bg-white/10 rounded-xl border border-white/10 hover:border-[#d4af37]/30 select-none transition-all duration-300 ease-out hover:scale-105"
         >
           <Plus className="w-4 h-4" />
         </Button>
@@ -88,10 +92,11 @@ const UserProfile: React.FC<UserProfileProps> = ({
       
       <Tooltip content={t('account.logout')} side="top">
         <Button
+          aria-label={t('account.logout')}
           onClick={() => currentAccount && onLogoutAccount(currentAccount.id)}
           size="sm"
           variant="ghost"
-          className="w-8 h-8 p-0 text-white/60 hover:text-[#7c4dbd] glass-light hover:bg-[#7c4dbd]/10 rounded-xl border border-white/10 hover:border-[#7c4dbd]/30 cursor-pointer select-none transition-all duration-300 ease-out hover:scale-105 neon-glow-magenta-hover"
+          className="w-8 h-8 p-0 text-white/60 hover:text-[#7c4dbd] glass-light hover:bg-[#7c4dbd]/10 rounded-xl border border-white/10 hover:border-[#7c4dbd]/30 select-none transition-all duration-300 ease-out hover:scale-105 neon-glow-magenta-hover"
         >
           <LogOut className="w-4 h-4" />
         </Button>

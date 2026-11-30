@@ -331,7 +331,7 @@ const LaunchButton: React.FC<LaunchButtonProps> = ({
 								handleStop(e as any);
 							}
 						}}
-						className="w-14 h-14 rounded-full bg-red-600/90 hover:bg-red-700/90 border-2 border-red-400/50 flex items-center justify-center cursor-pointer transition-all duration-200 pointer-events-auto"
+						className="w-14 h-14 rounded-full bg-red-600/90 hover:bg-red-700/90 border-2 border-red-400/50 flex items-center justify-center transition-all duration-200 pointer-events-auto"
 					>
 						<Square className="w-6 h-6 text-white" fill="currentColor" />
 					</div>

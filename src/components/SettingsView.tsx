@@ -426,8 +426,9 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
                 ].map((option) => (
                   <button
                     key={option.code}
+                    aria-pressed={language === option.code}
                     onClick={() => void handleLanguageChange(option.code as LanguagePreference)}
-                    className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl border transition-all duration-300 cursor-pointer ${
+                    className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl border transition-all duration-300 ${
                       language === option.code
                         ? 'border-[#d4af37] bg-[#d4af37]/10 text-white'
                         : 'border-white/10 bg-white/5 text-white/70 hover:border-white/25 hover:text-white'
@@ -448,7 +449,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
           <div className="max-w-4xl mx-auto mb-6">
             <div className="glass-card rounded-2xl p-6">
               <h2 className="font-heading text-2xl font-bold text-white mb-4">{t('performance.title')}</h2>
-              <label className="flex items-center justify-between gap-4 text-white cursor-pointer">
+              <label className="flex items-center justify-between gap-4 text-white">
                 <span>{t('performance.animatedBackgrounds')}</span>
                 <input type="checkbox" checked={animatedBackgrounds} onChange={event => setAnimatedBackgrounds(event.target.checked)} className="h-5 w-5 accent-[#d4af37]" />
               </label>
@@ -549,14 +550,15 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
                     {['G1', 'ZGC', 'Parallel'].map((gc) => (
                       <button
                         key={gc}
+                        aria-pressed={garbageCollector === gc}
                         onClick={() => {
                           setGarbageCollector(gc);
                           saveAdvancedConfig();
                         }}
                         className={`p-3 rounded-xl border-2 transition-all duration-300 ease-out ${
                           garbageCollector === gc
-                            ? 'glass-light border-[#d4af37]/50 cursor-pointer text-[#e8cf7a] neon-glow-cyan'
-                            : 'glass-light border-white/10 text-white/70 hover:bg-white/10 hover:border-[#d4af37]/30 cursor-pointer'
+                            ? 'glass-light border-[#d4af37]/50 text-[#e8cf7a] neon-glow-cyan'
+                            : 'glass-light border-white/10 text-white/70 hover:bg-white/10 hover:border-[#d4af37]/30'
                         }`}
                       >
                         <div className="text-sm font-semibold">{gc}</div>
@@ -723,18 +725,12 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
                       if (!isCheckingUpdates) {
                         e.currentTarget.style.background = 'linear-gradient(135deg, rgba(212, 175, 55, 0.25) 0%, rgba(0, 0, 0, 0.6) 100%)';
                         e.currentTarget.style.boxShadow = '0 6px 20px 0 rgba(212, 175, 55, 0.3)';
-                        e.currentTarget.style.cursor = 'pointer';
-                      } else {
-                        e.currentTarget.style.cursor = 'not-allowed';
                       }
                     }}
                     onMouseLeave={(e) => {
                       if (!isCheckingUpdates) {
                         e.currentTarget.style.background = 'linear-gradient(135deg, rgba(212, 175, 55, 0.15) 0%, rgba(0, 0, 0, 0.5) 100%)';
                         e.currentTarget.style.boxShadow = '0 4px 16px 0 rgba(0, 0, 0, 0.4)';
-                        e.currentTarget.style.cursor = 'pointer';
-                      } else {
-                        e.currentTarget.style.cursor = 'not-allowed';
                       }
                     }}
                   >
@@ -768,14 +764,12 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
                         if (!isDownloadingUpdate) {
                           e.currentTarget.style.background = 'linear-gradient(135deg, rgba(234, 88, 12, 0.25) 0%, rgba(0, 0, 0, 0.6) 100%)';
                           e.currentTarget.style.boxShadow = '0 6px 20px 0 rgba(234, 88, 12, 0.3)';
-                          e.currentTarget.style.cursor = 'pointer';
                         }
                       }}
                       onMouseLeave={(e) => {
                         if (!isDownloadingUpdate) {
                           e.currentTarget.style.background = 'linear-gradient(135deg, rgba(234, 88, 12, 0.15) 0%, rgba(0, 0, 0, 0.5) 100%)';
                           e.currentTarget.style.boxShadow = '0 4px 16px 0 rgba(0, 0, 0, 0.4)';
-                          e.currentTarget.style.cursor = 'pointer';
                           }
                       }}
                     >
@@ -802,17 +796,14 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
                         backdropFilter: 'blur(20px)',
                         WebkitBackdropFilter: 'blur(20px)',
                         boxShadow: '0 4px 16px 0 rgba(0, 0, 0, 0.4)',
-                        cursor: 'pointer'
                       }}
                       onMouseEnter={(e) => {
                         e.currentTarget.style.background = 'linear-gradient(135deg, rgba(34, 197, 94, 0.25) 0%, rgba(0, 0, 0, 0.6) 100%)';
                         e.currentTarget.style.boxShadow = '0 6px 20px 0 rgba(34, 197, 94, 0.3)';
-                        e.currentTarget.style.cursor = 'pointer';
                       }}
                       onMouseLeave={(e) => {
                         e.currentTarget.style.background = 'linear-gradient(135deg, rgba(34, 197, 94, 0.15) 0%, rgba(0, 0, 0, 0.5) 100%)';
                         e.currentTarget.style.boxShadow = '0 4px 16px 0 rgba(0, 0, 0, 0.4)';
-                        e.currentTarget.style.cursor = 'pointer';
                       }}
                     >
                       <CircleCheck className="w-4 h-4" />
@@ -847,17 +838,14 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
                     backdropFilter: 'blur(20px)',
                     WebkitBackdropFilter: 'blur(20px)',
                     boxShadow: '0 4px 16px 0 rgba(0, 0, 0, 0.4)',
-                    cursor: 'pointer'
                   }}
                   onMouseEnter={(e) => {
                     e.currentTarget.style.background = 'linear-gradient(135deg, rgba(234, 179, 8, 0.25) 0%, rgba(0, 0, 0, 0.6) 100%)';
                     e.currentTarget.style.boxShadow = '0 6px 20px 0 rgba(234, 179, 8, 0.3)';
-                    e.currentTarget.style.cursor = 'pointer';
                   }}
                   onMouseLeave={(e) => {
                     e.currentTarget.style.background = 'linear-gradient(135deg, rgba(234, 179, 8, 0.15) 0%, rgba(0, 0, 0, 0.5) 100%)';
                     e.currentTarget.style.boxShadow = '0 4px 16px 0 rgba(0, 0, 0, 0.4)';
-                    e.currentTarget.style.cursor = 'pointer';
                   }}
                 >
                   <FolderOpen className="w-4 h-4" />
@@ -878,17 +866,14 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
                     backdropFilter: 'blur(20px)',
                     WebkitBackdropFilter: 'blur(20px)',
                     boxShadow: '0 4px 16px 0 rgba(0, 0, 0, 0.4)',
-                    cursor: 'pointer'
                   }}
                   onMouseEnter={(e) => {
                     e.currentTarget.style.background = 'linear-gradient(135deg, rgba(234, 179, 8, 0.25) 0%, rgba(0, 0, 0, 0.6) 100%)';
                     e.currentTarget.style.boxShadow = '0 6px 20px 0 rgba(234, 179, 8, 0.3)';
-                    e.currentTarget.style.cursor = 'pointer';
                   }}
                   onMouseLeave={(e) => {
                     e.currentTarget.style.background = 'linear-gradient(135deg, rgba(234, 179, 8, 0.15) 0%, rgba(0, 0, 0, 0.5) 100%)';
                     e.currentTarget.style.boxShadow = '0 4px 16px 0 rgba(0, 0, 0, 0.4)';
-                    e.currentTarget.style.cursor = 'pointer';
                   }}
                 >
                   <FolderOpen className="w-4 h-4" />
@@ -1026,7 +1011,6 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
             border-radius: 50%;
             background-color: #4c00ff;
             background-image: linear-gradient(160deg, #4900f5 0%, #80D0C7 100%);
-            cursor: pointer;
             box-shadow: 0 2px 8px rgba(0,0,0,0.3);
             transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
             will-change: transform, box-shadow;
@@ -1049,7 +1033,6 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
             border-radius: 50%;
             background-color: #0093E9;
             background-image: linear-gradient(160deg, #0093E9 0%, #80D0C7 100%);
-            cursor: pointer;
             border: none;
             box-shadow: 0 2px 8px rgba(0,0,0,0.3);
             transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
@@ -1093,7 +1076,6 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
              display: flex;
              align-items: center;
              justify-content: center;
-             cursor: pointer;
              box-shadow: 0px 4px 8px rgba(0, 0, 0, 0.2);
              position: relative;
              transition: all 0.2s ease-in-out;

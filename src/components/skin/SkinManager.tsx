@@ -906,7 +906,9 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
               </div>
             ) : (
               <VirtualSkinGrid>
-                <div
+                <button
+                  type="button"
+                  disabled={isUploading}
                   onClick={() => {
                     if (!isUploading) {
                       const input = document.createElement('input');
@@ -919,33 +921,37 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
                       input.click();
                     }
                   }}
-                  className={`group aspect-[31/40] w-full transition-all duration-300 ease-out ${
-                    isUploading ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
-                  }`}
+                  className="group aspect-[31/40] w-full rounded-[20px] transition-all duration-300 ease-out focus-visible:outline-2 focus-visible:outline-[#d4af37] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <div className="w-full h-full rounded-[20px] overflow-hidden bg-black/40 backdrop-blur-sm flex flex-col items-center justify-center gap-2 border-2 border-dashed border-white/15 group-hover:border-[#d4af37]/60 transition-colors duration-300">
-                    <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#d4af37]/15 to-[#7c4dbd]/15 flex items-center justify-center group-hover:from-[#d4af37]/25 group-hover:to-[#7c4dbd]/25 transition-colors">
+                  <span className="w-full h-full rounded-[20px] overflow-hidden bg-black/40 backdrop-blur-sm flex flex-col items-center justify-center gap-2 border-2 border-dashed border-white/15 group-hover:border-[#d4af37]/60 transition-colors duration-300">
+                    <span className="w-12 h-12 rounded-full bg-gradient-to-br from-[#d4af37]/15 to-[#7c4dbd]/15 flex items-center justify-center group-hover:from-[#d4af37]/25 group-hover:to-[#7c4dbd]/25 transition-colors">
                       <Plus className="w-6 h-6 text-[#d4af37]" />
-                    </div>
-                    <div className="text-center px-3">
-                      <p className="text-white text-xs font-semibold">{t('addSkin')}</p>
-                      <p className="text-white/40 text-[10px] mt-0.5">{t('addSkinHint')}</p>
-                    </div>
-                  </div>
-                </div>
+                    </span>
+                    <span className="block text-center px-3">
+                      <span className="block text-white text-xs font-semibold">{t('addSkin')}</span>
+                      <span className="block text-white/40 text-[10px] mt-0.5">{t('addSkinHint')}</span>
+                    </span>
+                  </span>
+                </button>
 
                 {externalActiveSkin && (
                   <div
-                    onClick={handleImportExternalSkin}
-                    className="group relative aspect-[31/40] w-full rounded-[20px] overflow-hidden transition-all duration-300 ease-out cursor-pointer valthorne-selected-ring"
+                    className="group relative aspect-[31/40] w-full rounded-[20px] overflow-hidden transition-all duration-300 ease-out valthorne-selected-ring"
                   >
                     <SkinThumbnail src={externalActiveSkin.url} slim={externalActiveSkin.variant === 'slim'} label={externalActiveSkin.name} />
+                    <button
+                      type="button"
+                      aria-label={t('importSkin', { name: externalActiveSkin.name })}
+                      disabled={isImportingExternal}
+                      onClick={handleImportExternalSkin}
+                      className="absolute inset-0 z-10 rounded-[20px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#d4af37]"
+                    />
 
-                    <div className="absolute top-2 left-2 z-20 rounded-full bg-[#d4af37] px-2 py-0.5 text-[10px] font-bold text-black shadow-lg">
+                    <div className="pointer-events-none absolute top-2 left-2 z-20 rounded-full bg-[#d4af37] px-2 py-0.5 text-[10px] font-bold text-black shadow-lg">
                       {t('current')}
                     </div>
 
-                    <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-1 bg-gradient-to-t from-black/90 to-transparent px-2 pb-2 pt-6 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-1 bg-gradient-to-t from-black/90 to-transparent px-2 pb-2 pt-6 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                       <p className="text-white text-[11px] font-medium text-center leading-tight">
                         {isImportingExternal ? t('importing') : t('notInLibrary')}
                       </p>
@@ -960,23 +966,33 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
                   return (
                     <div
                       key={skin.id}
-                      onClick={() => handleSelectSkin(skin)}
                       className={`group relative aspect-[31/40] w-full rounded-[20px] overflow-hidden transition-all duration-300 ease-out ${
-                        isUploading ? 'pointer-events-none opacity-50' : 'cursor-pointer'
+                        isUploading ? 'pointer-events-none opacity-50' : ''
                       } ${isSelected ? 'valthorne-selected-ring' : 'ring-1 ring-white/10 hover:ring-white/25'}`}
                     >
                       <SkinThumbnail src={skinUrl} slim={skin.variant === 'slim'} label={skin.name} />
+                      <button
+                        type="button"
+                        aria-label={skin.name}
+                        aria-pressed={isSelected}
+                        disabled={isUploading}
+                        onClick={() => handleSelectSkin(skin)}
+                        className="absolute inset-0 z-10 rounded-[20px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#d4af37]"
+                      />
 
                       {!isSelected && (
                         <button
+                          type="button"
+                          aria-label={t('deleteSkin', { name: skin.name })}
+                          disabled={isUploading}
                           onClick={(e) => handleDeleteSkin(skin.id, e)}
-                          className="absolute top-2 right-2 z-20 w-7 h-7 rounded-full bg-red-500/90 hover:bg-red-600 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-lg"
+                          className="absolute top-2 right-2 z-20 w-7 h-7 rounded-full bg-red-500/90 hover:bg-red-600 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity shadow-lg"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
                       )}
 
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-2 pb-2 pt-6 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-2 pb-2 pt-6 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                         <p className="text-white text-[11px] font-medium truncate">{skin.name}</p>
                       </div>
                     </div>
@@ -1021,10 +1037,10 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
                 <div className="flex min-w-0 flex-1 flex-col gap-4">
                   <div>
                     <h3 className="text-base font-semibold text-white mb-2">{t('texture')}</h3>
-                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-white/10 hover:bg-white/15 px-3 py-1.5 text-sm font-medium text-white transition-colors">
+                    <label className="inline-flex items-center gap-2 rounded-lg bg-white/10 hover:bg-white/15 px-3 py-1.5 text-sm font-medium text-white transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[#d4af37]">
                       <ImageUp className="w-4 h-4" />
                       {t('replaceTexture')}
-                      <input type="file" accept="image/png" className="hidden" onChange={handleEditFileChange} />
+                      <input type="file" accept="image/png" className="sr-only" onChange={handleEditFileChange} />
                     </label>
                   </div>
 
