@@ -8,14 +8,35 @@ on:
 
 
 jobs:
+  # One draft release, created up front so the platform jobs can upload to it side by side.
+  create-release:
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    outputs:
+      release_id: ${{ steps.release.outputs.id }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Create or reuse the release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ steps.version.outputs.value }}
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+            --title "Valthorne Client $TAG" --notes "Automated release from commit $GITHUB_SHA"
+          echo "id=$(gh release view "$TAG" --json databaseId -q .databaseId)" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
   publish-tauri:
+    needs: create-release
     permissions:
       contents: write
     strategy:
       fail-fast: false
-      # Every job rewrites the release's latest.json. Run side by side they overwrite each
-      # other and a platform silently drops out, which leaves its users on the old version.
-      max-parallel: 1
       matrix:
         include:
           - platform: 'macos-latest'
@@ -47,6 +68,8 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
+          # The two macOS jobs build different targets and must not share one cache.
+          key: ${{ matrix.args }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
@@ -98,14 +121,31 @@ jobs:
           projectPath: src-tauri
           tauriScript: pnpm tauri
           args: ${{ matrix.args }} -- --locked
-          tagName: v${{ steps.version.outputs.value }}
-          releaseName: 'Valthorne Client v${{ steps.version.outputs.value }}'
-          releaseBody: 'Automated release from commit ${{ github.sha }}'
-          releaseDraft: false
-          prerelease: false
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          # Parallel jobs would overwrite each other's latest.json; publish-release writes it once.
+          uploadUpdaterJson: false
+
+  # Runs only if every platform succeeded, so a partial release stays a draft.
+  publish-release:
+    needs: [create-release, publish-tauri]
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Upload latest.json and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: |
+          node scripts/make-latest-json.mjs "${{ needs.create-release.outputs.release_id }}" > latest.json
+          gh release upload "$TAG" latest.json --clobber
+          gh release edit "$TAG" --draft=false --latest
 
   verify-updater-manifest:
-    needs: publish-tauri
+    needs: publish-release
     runs-on: ubuntu-22.04
     steps:
       - name: Check that latest.json covers every platform
