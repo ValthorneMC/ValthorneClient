@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { MeshStandardMaterial, Box3, Vector3 } from 'three';
-import type { Mesh, Object3D, Material, AnimationClip, Texture } from 'three';
+import type { Mesh, Object3D, Material, Texture } from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 import {
@@ -111,13 +111,12 @@ export function useSkinPreviewScene({
   selectedModelSrc: string;
   textureSrc: string;
   capeSrc: string | undefined;
-  initializeAnimations: (loadedScene: Object3D, clips: AnimationClip[]) => void;
-  cleanupAnimationState: (root: Object3D | null) => void;
+  initializeAnimations: (loadedScene: Object3D) => void;
+  cleanupAnimationState: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [modelError, setModelError] = useState(false);
   const [textureError, setTextureError] = useState(false);
-  const clipsRef = useRef<AnimationClip[]>([]);
   const [scene, setScene] = useState<Object3D | null>(null);
   const sceneRef = useRef<Object3D | null>(null);
   const [isModelLoaded, setIsModelLoaded] = useState(false);
@@ -144,7 +143,6 @@ export function useSkinPreviewScene({
       sceneRef.current = cloned;
       applyTexture(cloned, textureRef.current ?? transparent);
       applyCapeTexture(cloned, capeTextureRef.current, transparent);
-      clipsRef.current = gltf.animations ?? [];
       const box = getVisibleMeshBox(cloned);
       const center = box?.getCenter(new Vector3()) ?? new Vector3(0, 1, 0);
       const size = box?.getSize(new Vector3()) ?? new Vector3(1, 2, 1);
@@ -158,7 +156,7 @@ export function useSkinPreviewScene({
     return () => {
       cancelled = true;
       const current = sceneRef.current;
-      callbacks.current.cleanupAnimationState(current);
+      callbacks.current.cleanupAnimationState();
       disposeSceneMaterials(current);
       sceneRef.current = null;
       setScene(null);
@@ -211,11 +209,14 @@ export function useSkinPreviewScene({
     };
   }, [enabled, capeSrc, attempt]);
 
+  // The animator re-parents the model's joints, so each loaded scene is animated only once;
+  // the model effect above disposes it together with the scene.
+  const animatedRef = useRef<Object3D | null>(null);
   useEffect(() => {
-    if (!enabled || !scene || !isTextureLoaded || modelError || textureError) return;
-    if (clipsRef.current.length) callbacks.current.initializeAnimations(scene, clipsRef.current);
-    return () => callbacks.current.cleanupAnimationState(scene);
-  }, [enabled, scene, isTextureLoaded, modelError, textureError]);
+    if (!scene || !isTextureLoaded || modelError || textureError || animatedRef.current === scene) return;
+    animatedRef.current = scene;
+    callbacks.current.initializeAnimations(scene);
+  }, [scene, isTextureLoaded, modelError, textureError]);
 
   return { isModelLoaded, isTextureLoaded, modelCenter, modelSize, scene,
     error: modelError || textureError, retry: () => setAttempt(value => value + 1) };

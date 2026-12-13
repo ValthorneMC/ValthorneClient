@@ -1,12 +1,5 @@
 // Ported from Modrinth (packages/ui/src/composables/skin-rendering/types.ts)
 
-export interface SkinPreviewAnimationConfig {
-  baseAnimation: string;
-  randomAnimations: string[];
-  randomAnimationInterval?: number;
-  transitionDuration?: number;
-}
-
 export type SkinPreviewFraming = 'page' | 'modal';
 
 export interface SkinPreviewFitPadding {

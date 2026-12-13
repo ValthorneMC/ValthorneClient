@@ -118,6 +118,7 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
   const [pendingTextureFile, setPendingTextureFile] = useState<File | null>(null);
   const [pendingTexturePreviewUrl, setPendingTexturePreviewUrl] = useState<string | null>(null);
   const [isSavingEdits, setIsSavingEdits] = useState(false);
+  const [pageElement, setPageElement] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => () => {
     if (pendingTexturePreviewUrl) {
@@ -824,7 +825,7 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
       : '';
 
   return (
-    <div className="h-full w-full relative overflow-hidden">
+    <div ref={setPageElement} className="h-full w-full relative overflow-hidden">
       <AppBackground />
 
       <div className="relative z-20 h-full min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,2.5fr)] gap-8 p-6 overflow-hidden">
@@ -841,6 +842,7 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
               variant={activeSkin?.variant === 'slim' ? 'SLIM' : 'CLASSIC'}
               framing="page"
               className="w-full h-full"
+              bleedElement={pageElement}
               nametag={currentUser?.username}
               showDragHint
               subtitle={

@@ -7,6 +7,7 @@
 // is unchanged, only the "glue" that wires it to the DOM/render loop differs.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Rotate3d } from 'lucide-react';
 import {
@@ -35,7 +36,6 @@ import {
 import { ClassicPlayerModel, SlimPlayerModel } from '@/lib/skin-rendering/models';
 import { createRadialSpotlightShader, createDamageFlashUpdater } from '@/lib/skin-rendering/skin-preview-shader';
 import type {
-  SkinPreviewAnimationConfig,
   SkinPreviewFitPadding,
   SkinPreviewFraming,
 } from '@/lib/skin-rendering/types';
@@ -50,9 +50,10 @@ export interface SkinPreviewRendererProps {
   fitZoom?: number;
   fitPadding?: Partial<SkinPreviewFitPadding>;
   initialRotation?: number;
-  animationConfig?: SkinPreviewAnimationConfig;
   className?: string;
   interactive?: boolean;
+  /** Larger positioned element to draw over, so props are not cut at the preview's own edges. */
+  bleedElement?: HTMLElement | null;
   /** Floating label with the username, Minecraft nameplate style (like on Modrinth). */
   nametag?: string;
   /** Floating content below the model (e.g. an "Edit skin" button), overlaid on the canvas. */
@@ -60,13 +61,6 @@ export interface SkinPreviewRendererProps {
   /** Shows the "Drag to rotate" hint overlaid on the canvas. */
   showDragHint?: boolean;
 }
-
-const DEFAULT_ANIMATION_CONFIG: SkinPreviewAnimationConfig = {
-  baseAnimation: 'idle',
-  randomAnimations: ['idle_sub_1', 'idle_sub_2', 'idle_sub_3'],
-  randomAnimationInterval: 8000,
-  transitionDuration: 0.2,
-};
 
 export const SkinPreviewRenderer: React.FC<SkinPreviewRendererProps> = ({
   textureSrc,
@@ -78,16 +72,17 @@ export const SkinPreviewRenderer: React.FC<SkinPreviewRendererProps> = ({
   fitZoom = 1,
   fitPadding,
   initialRotation = 15.75,
-  animationConfig = DEFAULT_ANIMATION_CONFIG,
   className = '',
   interactive = true,
+  bleedElement,
   nametag,
   subtitle,
   showDragHint = false,
 }) => {
   const { t } = useTranslation('skins');
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [canvasElement, setCanvasElement] = useState<HTMLCanvasElement | null>(null);
+  const bleeds = bleedElement !== undefined;
   const [containerElement, setContainerElement] = useState<HTMLElement | null>(null);
 
   const interactionUntil = useRef(0);
@@ -127,7 +122,7 @@ export const SkinPreviewRenderer: React.FC<SkinPreviewRendererProps> = ({
     initializeAnimations,
     playClickInteraction,
     update: updateAnimation,
-  } = useSkinPreviewAnimation(animationConfig);
+  } = useSkinPreviewAnimation(interactive);
 
   const { modelRotationRef, onCanvasClick, onPointerDown, onPointerMove, onPointerUp } =
     useSkinPreviewControls({
@@ -179,10 +174,11 @@ export const SkinPreviewRenderer: React.FC<SkinPreviewRendererProps> = ({
   baseTransformRef.current = { position: modelGroupPosition, scale: modelGroupScale, offset: modelOffset };
 
   useEffect(() => {
-    if (!renderable || !canvasRef.current) return;
+    // Right after the keyed remount the state still holds the outgoing idle canvas.
+    if (!renderable || canvasElement?.dataset.ready !== 'true') return;
 
     const renderer = new WebGLRenderer({
-      canvas: canvasRef.current,
+      canvas: canvasElement,
       alpha: true,
       antialias: false,
       powerPreference: 'low-power',
@@ -228,15 +224,29 @@ export const SkinPreviewRenderer: React.FC<SkinPreviewRendererProps> = ({
       outerGroup.scale.set(scale[0] * impulse.clickImpulseScaleX, scale[1] * impulse.clickImpulseScaleY, scale[2]);
       innerGroup.position.set(...offset);
 
-      if (rendererRef.current && cameraRef.current) {
+      const container = containerRef.current;
+      if (rendererRef.current && cameraRef.current && container) {
         const canvas = rendererRef.current.domElement;
         const width = canvas.clientWidth || 1;
         const height = canvas.clientHeight || 1;
         if (canvas.width !== width || canvas.height !== height) {
           rendererRef.current.setSize(width, height, false);
-          cameraRef.current.aspect = width / height;
-          cameraRef.current.updateProjectionMatrix();
         }
+
+        // Frame the model on the preview box; a bleeding canvas just sees further around it.
+        const box = container.getBoundingClientRect();
+        const area = canvas.getBoundingClientRect();
+        const boxWidth = box.width || 1;
+        const boxHeight = box.height || 1;
+        cameraRef.current.aspect = boxWidth / boxHeight;
+        cameraRef.current.setViewOffset(
+          boxWidth,
+          boxHeight,
+          area.left - box.left,
+          area.top - box.top,
+          width,
+          height,
+        );
 
         damageFlash.current(impulse.damageFlashIntensity);
 
@@ -259,7 +269,7 @@ export const SkinPreviewRenderer: React.FC<SkinPreviewRendererProps> = ({
       spotlightMeshRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [renderable]);
+  }, [renderable, canvasElement]);
 
   // Swap the loaded skin model into the inner group whenever `scene` changes.
   useEffect(() => {
@@ -278,7 +288,7 @@ export const SkinPreviewRenderer: React.FC<SkinPreviewRendererProps> = ({
     // Also re-run once the renderer/groups exist (`renderable`): the model can finish
     // loading before the lazy-mounted WebGL setup effect has populated `modelGroupInnerRef`.
     damageFlash.current = createDamageFlashUpdater(scene);
-  }, [scene, renderable]);
+  }, [scene, renderable, canvasElement]);
 
   // Apply camera fov/position/lookAt whenever the computed fit changes.
   useEffect(() => {
@@ -290,7 +300,7 @@ export const SkinPreviewRenderer: React.FC<SkinPreviewRendererProps> = ({
     camera.lookAt(...cameraConfig.target);
     camera.updateProjectionMatrix();
     // Also re-run once the camera exists (`renderable`, see note on the scene-attach effect).
-  }, [cameraConfig, renderable]);
+  }, [cameraConfig, renderable, canvasElement]);
 
   // Apply spotlight position/scale whenever fit changes.
   useEffect(() => {
@@ -300,31 +310,54 @@ export const SkinPreviewRenderer: React.FC<SkinPreviewRendererProps> = ({
     mesh.position.set(...spotlightPosition);
     mesh.scale.set(...spotlightScale);
     // Also re-run once the spotlight mesh exists (`renderable`, see note above).
-  }, [spotlightPosition, spotlightScale, renderable]);
+  }, [spotlightPosition, spotlightScale, renderable, canvasElement]);
 
   // Keep the container element ref for the fit hook's ResizeObserver.
   useEffect(() => {
     setContainerElement(containerRef.current);
   }, []);
 
+  const keepSmooth = () => {
+    interactionUntil.current = performance.now() + 2000;
+  };
+  const pointerHandlers = interactive
+    ? {
+        onPointerDown: (event: React.PointerEvent) => {
+          keepSmooth();
+          onPointerDown(event);
+        },
+        onPointerMove: (event: React.PointerEvent) => {
+          if (event.buttons) keepSmooth();
+          onPointerMove(event);
+        },
+        onPointerUp,
+        onPointerLeave: onPointerUp,
+        onClick: () => {
+          keepSmooth();
+          onCanvasClick();
+        },
+      }
+    : {};
+
+  const canvas = (
+    <canvas
+      key={renderable ? 'ready' : 'idle'}
+      ref={setCanvasElement}
+      data-ready={renderable}
+      className={`w-full h-full block transition-opacity duration-500 ${
+        bleeds ? 'absolute inset-0 z-30 pointer-events-none' : ''
+      } ${isPreviewVisible ? 'opacity-100' : 'opacity-0'}`}
+      style={{ imageRendering: 'pixelated' }}
+    />
+  );
+
   return (
     <div
       ref={containerRef}
       className={`relative w-full h-full overflow-hidden cursor-grab active:cursor-grabbing ${className}`}
+      {...pointerHandlers}
     >
-      <canvas
-        key={renderable ? 'ready' : 'idle'}
-        ref={canvasRef}
-        className={`w-full h-full block transition-opacity duration-500 ${
-          isPreviewVisible ? 'opacity-100' : 'opacity-0'
-        }`}
-        style={{ imageRendering: 'pixelated' }}
-        onPointerDown={interactive ? event => { interactionUntil.current = performance.now() + 2000; onPointerDown(event); } : undefined}
-        onPointerMove={interactive ? event => { if (event.buttons) interactionUntil.current = performance.now() + 2000; onPointerMove(event); } : undefined}
-        onPointerUp={interactive ? onPointerUp : undefined}
-        onPointerLeave={interactive ? onPointerUp : undefined}
-        onClick={interactive ? () => { interactionUntil.current = performance.now() + 2000; onCanvasClick(); } : undefined}
-      />
+      {bleeds ? bleedElement && createPortal(canvas, bleedElement) : canvas}
 
       {active && !error && showLoading && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -357,7 +390,11 @@ export const SkinPreviewRenderer: React.FC<SkinPreviewRendererProps> = ({
       )}
 
       {subtitle && (
-        <div className="absolute inset-x-0 bottom-[3%] flex items-center justify-center z-10">
+        <div
+          className="absolute inset-x-0 bottom-[3%] flex items-center justify-center z-10"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
+        >
           {subtitle}
         </div>
       )}
