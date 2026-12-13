@@ -11,7 +11,7 @@ export function useSkinPreviewControls({
   initialRotation?: number;
   onClickWithoutDrag: () => void;
 }) {
-  const modelRotationRef = useRef((initialRotation ?? 15.75) + Math.PI);
+  const modelRotationRef = useRef(initialRotation ?? 15.75);
   const isDraggingRef = useRef(false);
   const previousXRef = useRef(0);
   const hasDraggedRef = useRef(false);
