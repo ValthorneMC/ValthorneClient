@@ -482,27 +482,27 @@ async fn install_fabric(minecraft_version: &str, fabric_version: &str, instance_
         .join("fabric-loader")
         .join(fabric_version)
         .join(format!("fabric-loader-{}.jar", fabric_version));
-    if loader_jar.exists() {
-        // If already installed, find the existing version_id
-        return Ok(find_version_id_in_versions_dir(instance_dir, "fabric"));
+    let version_id = format!("fabric-loader-{}-{}", fabric_version, minecraft_version);
+    let profile_path = crate::launcher::fabric_version_json_path(instance_dir, &version_id);
+
+    // The loader jar is shared between Minecraft versions; the profile is not.
+    if !loader_jar.exists() || !profile_path.exists() {
+        let libraries_dir = instance_dir.join("libraries");
+        tokio::fs::create_dir_all(&libraries_dir).await
+            .map_err(|e| format!("Failed to create libraries directory: {}", e))?;
+
+        let installer_info = get_fabric_installer_info().await?;
+        let installer_path = download_fabric_installer(&installer_info, &libraries_dir).await?;
+        let profile_json = get_fabric_profile_json(minecraft_version, fabric_version).await?;
+        download_fabric_libraries(&profile_json, &libraries_dir).await?;
+        run_fabric_installer(&installer_path, instance_dir, minecraft_version, fabric_version).await?;
+        if !profile_path.exists() {
+            return Err(format!("Fabric installer did not create {}", profile_path.display()));
+        }
     }
 
-    let libraries_dir = instance_dir.join("libraries");
-    tokio::fs::create_dir_all(&libraries_dir).await
-        .map_err(|e| format!("Failed to create libraries directory: {}", e))?;
-
-    let installer_info = get_fabric_installer_info().await?;
-    let installer_path = download_fabric_installer(&installer_info, &libraries_dir).await?;
-    let profile_json = get_fabric_profile_json(minecraft_version, fabric_version).await?;
-    download_fabric_libraries(&profile_json, &libraries_dir).await?;
-    run_fabric_installer(&installer_path, instance_dir, minecraft_version, fabric_version).await?;
-    // Find the version_id created by the installer
-    Ok(find_version_id_in_versions_dir(instance_dir, "fabric"))
-}
-
-pub fn find_version_id_in_versions_dir(instance_dir: &Path, _loader_type: &str) -> Option<String> {
-    let json_path = crate::launcher::find_fabric_version_json(instance_dir)?;
-    json_path.file_stem().map(|n| n.to_string_lossy().to_string())
+    crate::launcher::set_active_fabric_version(instance_dir, &version_id)?;
+    Ok(Some(version_id))
 }
 
 // Stubs expected to be defined elsewhere in codebase (existing functions)

@@ -209,8 +209,29 @@ fn maven_to_path(maven_coords: &str) -> Result<String, String> {
     Ok(format!("{}/{}/{}/{}-{}{}.jar", group, artifact, version, artifact, version, classifier))
 }
 
-/// Path of the Fabric profile JSON the installer created (`versions/fabric-loader-*/...json`).
+const ACTIVE_FABRIC_PROFILE: &str = ".valthorne-fabric";
+
+pub fn fabric_version_json_path(instance_dir: &Path, version_id: &str) -> PathBuf {
+    instance_dir.join("versions").join(version_id).join(format!("{version_id}.json"))
+}
+
+/// Records which profile the manifest asked for. Profiles of earlier Minecraft or loader
+/// versions stay in `versions/`, so scanning that folder cannot tell which one to launch.
+pub fn set_active_fabric_version(instance_dir: &Path, version_id: &str) -> Result<(), String> {
+    std::fs::write(instance_dir.join("versions").join(ACTIVE_FABRIC_PROFILE), version_id)
+        .map_err(|e| format!("Failed to save the active Fabric profile: {}", e))
+}
+
+/// Path of the active Fabric profile JSON (`versions/fabric-loader-*/...json`). Instances
+/// prepared before the active profile was recorded fall back to the first one found.
 pub fn find_fabric_version_json(instance_dir: &Path) -> Option<PathBuf> {
+    if let Ok(id) = std::fs::read_to_string(instance_dir.join("versions").join(ACTIVE_FABRIC_PROFILE)) {
+        let json = fabric_version_json_path(instance_dir, id.trim());
+        if json.exists() {
+            return Some(json);
+        }
+    }
+
     let entries = std::fs::read_dir(instance_dir.join("versions")).ok()?;
     entries.flatten().find_map(|entry| {
         let name = entry.file_name().to_string_lossy().to_string();
@@ -334,6 +355,24 @@ pub fn get_instance_directory(instance_id: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn the_active_fabric_profile_wins_over_older_ones() {
+		let dir = std::env::temp_dir().join(format!("valthorne-test-fabric-{}", std::process::id()));
+		let _ = std::fs::remove_dir_all(&dir);
+		for id in ["fabric-loader-0.19.3-26.1.2", "fabric-loader-0.20.1-26.4"] {
+			let json = fabric_version_json_path(&dir, id);
+			std::fs::create_dir_all(json.parent().unwrap()).unwrap();
+			std::fs::write(&json, "{}").unwrap();
+		}
+
+		set_active_fabric_version(&dir, "fabric-loader-0.20.1-26.4").unwrap();
+		assert_eq!(
+			find_fabric_version_json(&dir),
+			Some(fabric_version_json_path(&dir, "fabric-loader-0.20.1-26.4"))
+		);
+		let _ = std::fs::remove_dir_all(&dir);
+	}
 
 	#[test]
 	fn fractional_gigabytes_are_not_truncated() {
