@@ -15,6 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
+import { platform } from '@tauri-apps/plugin-os';
 import AppBackground from '@/components/AppBackground';
 import LanguageFlag from '@/components/LanguageFlag';
 import {
@@ -36,6 +37,8 @@ interface SettingsViewProps {
 }
 
 const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates = false }) => {
+  // Mirrors default_gc() in src-tauri/src/models.rs
+  const recommendedGc = platform() === 'macos' ? 'ZGC' : 'G1';
   const { t } = useTranslation('settings');
   const { t: tCommon } = useTranslation('common');
   const { t: tUpdater } = useTranslation('updater');
@@ -203,11 +206,11 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
   };
 
   // Save advanced settings
-  const saveAdvancedConfig = async () => {
+  const saveAdvancedConfig = async (gc: string = garbageCollector) => {
     try {
       await invoke('save_advanced_config', {
         jvmArgs,
-        garbageCollector,
+        garbageCollector: gc,
         windowWidth,
         windowHeight
       });
@@ -553,7 +556,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
                         aria-pressed={garbageCollector === gc}
                         onClick={() => {
                           setGarbageCollector(gc);
-                          saveAdvancedConfig();
+                          saveAdvancedConfig(gc);
                         }}
                         className={`p-3 rounded-xl border-2 transition-all duration-300 ease-out ${
                           garbageCollector === gc
@@ -563,8 +566,9 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
                       >
                         <div className="text-sm font-semibold">{gc}</div>
                         <div className="text-xs opacity-70">
-                          {gc === 'G1' && t('jvm.gcRecommended')}
-                          {gc === 'ZGC' && t('jvm.gcLowLatency')}
+                          {gc === recommendedGc && t('jvm.gcRecommended')}
+                          {gc === 'G1' && gc !== recommendedGc && t('jvm.gcBalanced')}
+                          {gc === 'ZGC' && gc !== recommendedGc && t('jvm.gcLowLatency')}
                           {gc === 'Parallel' && t('jvm.gcHighPerformance')}
                         </div>
                       </button>
@@ -578,7 +582,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
                   <textarea
                     value={jvmArgs}
                     onChange={(e) => setJvmArgs(e.target.value)}
-                    onBlur={saveAdvancedConfig}
+                    onBlur={() => saveAdvancedConfig()}
                     placeholder="-XX:+UseStringDeduplication -XX:+OptimizeStringConcat"
                     className="w-full h-20 bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white placeholder-white/50 focus:outline-none focus:border-purple-400 focus:bg-white/10 transition-all duration-200 resize-none"
                   />

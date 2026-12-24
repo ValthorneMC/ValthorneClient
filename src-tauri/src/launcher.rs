@@ -313,6 +313,7 @@ pub fn get_runtime_dir_jvm_args(instance_dir: &Path, metadata: &[u8]) -> Vec<Str
 pub fn build_minecraft_jvm_args(
 	min_ram_gb: f64,
 	max_ram_gb: f64,
+	java_version: u8,
 	garbage_collector: &str,
 	additional_jvm_args: &str
 ) -> Result<Vec<String>, String> {
@@ -331,11 +332,26 @@ pub fn build_minecraft_jvm_args(
 		args.push("-Dapple.awt.application.name=Valthorne".to_string());
 	}
 
-	match garbage_collector {
-		"G1" => { args.extend(vec!["-XX:+UseG1GC".into(), "-XX:G1NewSizePercent=20".into(), "-XX:G1ReservePercent=20".into(), "-XX:MaxGCPauseMillis=50".into(), "-XX:G1HeapRegionSize=32M".into()]); },
-		"ZGC" => { args.push("-XX:+UseZGC".into()); },
-		"Parallel" => { args.extend(vec!["-XX:+UseParallelGC".into(), "-XX:ParallelGCThreads=4".into()]); },
-		_ => { args.extend(vec!["-XX:+UseG1GC".into(), "-XX:G1NewSizePercent=20".into(), "-XX:G1ReservePercent=20".into(), "-XX:MaxGCPauseMillis=50".into(), "-XX:G1HeapRegionSize=32M".into()]); }
+	// A collector flag in the extra arguments replaces ours: the JVM refuses to
+	// start when two different collectors are selected.
+	let has_own_collector = additional_jvm_args
+		.split_whitespace()
+		.any(|arg| arg.starts_with("-XX:+Use") && arg.ends_with("GC"));
+
+	// Older Minecraft runs on older Java: 8 has no ZGC on macOS, and before 25 it
+	// is not generational by default. Elsewhere 17 is the first Java we accept it on.
+	let min_zgc_java = if cfg!(target_os = "macos") { 25 } else { 17 };
+	let collector = match garbage_collector {
+		"ZGC" if java_version < min_zgc_java => "G1",
+		other => other,
+	};
+
+	if !has_own_collector {
+		match collector {
+			"ZGC" => args.push("-XX:+UseZGC".into()),
+			"Parallel" => args.extend(vec!["-XX:+UseParallelGC".into(), "-XX:ParallelGCThreads=4".into()]),
+			_ => args.extend(vec!["-XX:+UseG1GC".into(), "-XX:G1NewSizePercent=20".into(), "-XX:G1ReservePercent=20".into(), "-XX:MaxGCPauseMillis=50".into(), "-XX:G1HeapRegionSize=32M".into()]),
+		}
 	}
 	if !additional_jvm_args.trim().is_empty() {
 		let additional_args: Vec<&str> = additional_jvm_args.split_whitespace().collect();
@@ -392,7 +408,7 @@ mod tests {
 
 	#[test]
 	fn jvm_args_use_megabytes_and_a_single_unlock_flag() {
-		let args = build_minecraft_jvm_args(2.0, 6.0, "ZGC", "").unwrap();
+		let args = build_minecraft_jvm_args(2.0, 6.0, 25, "ZGC", "").unwrap();
 		assert!(args.contains(&"-Xmx6144M".to_string()));
 		assert!(args.contains(&"-Xms2048M".to_string()));
 		assert!(args.contains(&"-XX:+UseZGC".to_string()));
@@ -401,19 +417,33 @@ mod tests {
 
 	#[test]
 	fn the_access_token_is_not_exposed_as_a_jvm_property() {
-		let args = build_minecraft_jvm_args(2.0, 4.0, "G1", "").unwrap();
+		let args = build_minecraft_jvm_args(2.0, 4.0, 25, "G1", "").unwrap();
 		assert!(args.iter().all(|a| !a.contains("accessToken")));
 	}
 
 	#[test]
 	fn unknown_collector_falls_back_to_g1() {
-		let args = build_minecraft_jvm_args(2.0, 4.0, "nonsense", "").unwrap();
+		let args = build_minecraft_jvm_args(2.0, 4.0, 25, "nonsense", "").unwrap();
+		assert!(args.contains(&"-XX:+UseG1GC".to_string()));
+	}
+
+	#[test]
+	fn zgc_falls_back_to_g1_on_java_8() {
+		let args = build_minecraft_jvm_args(2.0, 4.0, 8, "ZGC", "").unwrap();
+		assert!(args.contains(&"-XX:+UseG1GC".to_string()));
+		assert!(!args.contains(&"-XX:+UseZGC".to_string()));
+	}
+
+	#[test]
+	fn a_collector_in_the_extra_args_replaces_ours() {
+		let args = build_minecraft_jvm_args(2.0, 4.0, 25, "ZGC", "-XX:+UseG1GC").unwrap();
+		assert!(!args.contains(&"-XX:+UseZGC".to_string()));
 		assert!(args.contains(&"-XX:+UseG1GC".to_string()));
 	}
 
 	#[test]
 	fn user_args_are_split_on_whitespace() {
-		let args = build_minecraft_jvm_args(2.0, 4.0, "G1", "  -Dfoo=1   -Dbar=2 ").unwrap();
+		let args = build_minecraft_jvm_args(2.0, 4.0, 25, "G1", "  -Dfoo=1   -Dbar=2 ").unwrap();
 		assert!(args.contains(&"-Dfoo=1".to_string()) && args.contains(&"-Dbar=2".to_string()));
 	}
 
