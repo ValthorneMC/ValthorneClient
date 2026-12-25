@@ -900,6 +900,50 @@ function App() {
   };
 
 
+  // Same version and publish date keeps the previous object, so nothing re-renders.
+  const lastDistributionFetch = useRef(Date.now());
+  const refreshDistribution = async () => {
+    lastDistributionFetch.current = Date.now();
+    const manifest = await invoke<DistributionManifest>('load_distribution_manifest');
+    setDistribution(previous =>
+      previous?.distribution.version === manifest.distribution.version &&
+      previous.distribution.last_updated === manifest.distribution.last_updated
+        ? previous
+        : manifest
+    );
+    return manifest.distribution.version;
+  };
+
+  // Polls only while the window is visible, and catches up when the user comes back to it.
+  useEffect(() => {
+    if (!distributionLoaded) return;
+    const refreshIfOlderThan = (maxAge: number) => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastDistributionFetch.current < maxAge) return;
+      refreshDistribution().catch((error) => {
+        void logger.error('Error refreshing distribution', error, 'refreshDistribution');
+      });
+    };
+    const onReturn = () => refreshIfOlderThan(60 * 1000);
+    const interval = setInterval(() => refreshIfOlderThan(5 * 60 * 1000), 60 * 1000);
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [distributionLoaded]);
+
+  const handleReloadDistribution = async () => {
+    try {
+      const version = await refreshDistribution();
+      addToast(t('instance:distributionReloaded', { version }), 'success');
+    } catch (error) {
+      void logger.error('Error reloading distribution', error, 'handleReloadDistribution');
+      addToast(t('instance:distributionFailed'), 'error');
+    }
+  };
+
   const loadDistribution = async (retryCount = 0) => {
     if (distributionLoaded) return;
     try {
@@ -1122,6 +1166,7 @@ function App() {
                    <InstanceView
                      instanceId={selectedInstance}
                      distribution={distribution}
+                     onReloadDistribution={handleReloadDistribution}
                      isJavaInstalling={showLoader || isDownloadingAssets}
                      onLaunch={async (instance: any) => {
                        if (isDownloadingAssets) {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { RefreshCw } from 'lucide-react';
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import LaunchButton from './LaunchButton';
 import AppBackground from '@/components/AppBackground';
@@ -38,6 +39,7 @@ interface DistributionManifest {
 }
 
 interface InstanceViewProps {
+  onReloadDistribution: () => Promise<void>;
   instanceId: string;
   distribution: DistributionManifest;
   onLaunch: (instance: any) => Promise<void>;
@@ -50,6 +52,7 @@ const videoCache = new Map<string, { assetUrl: string; loaded: boolean }>();
 const InstanceView: React.FC<InstanceViewProps> = ({
   instanceId,
   distribution,
+  onReloadDistribution,
   onLaunch,
   isJavaInstalling = false,
 }) => {
@@ -58,6 +61,7 @@ const InstanceView: React.FC<InstanceViewProps> = ({
   const [localVideoPath, setLocalVideoPath] = useState<string | null>(null);
   const [videoLoaded, setVideoLoaded] = useState(false);
   const [showTitle, setShowTitle] = useState(true);
+  const [isReloading, setIsReloading] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const animatedBackgrounds = useAnimatedBackgrounds();
@@ -237,8 +241,16 @@ const InstanceView: React.FC<InstanceViewProps> = ({
               <img src={minecraftIcon} alt="Minecraft" className="w-4 h-4 filter brightness-0 invert" />
               <span className="text-white font-semibold text-sm">{instance.minecraft_version}</span>
             </span>
-            <span 
-              className="px-4 py-2 rounded-2xl border shadow-xl backdrop-blur-xl transition-all duration-500 ease-out"
+            <button
+              type="button"
+              disabled={isReloading}
+              title={t('reloadDistribution')}
+              onClick={async () => {
+                setIsReloading(true);
+                await onReloadDistribution();
+                setIsReloading(false);
+              }}
+              className="flex items-center gap-2 cursor-pointer px-4 py-2 rounded-2xl border shadow-xl backdrop-blur-xl transition-all duration-500 ease-out"
               style={{
                 background: 'rgba(0, 0, 0, 0.6)',
                 backdropFilter: 'blur(24px)',
@@ -257,7 +269,8 @@ const InstanceView: React.FC<InstanceViewProps> = ({
               }}
             >
               <span className="text-white font-semibold text-sm">v{instance.version}</span>
-            </span>
+              <RefreshCw className={`w-3.5 h-3.5 text-white/70 ${isReloading ? 'animate-spin' : ''}`} />
+            </button>
           </div>
 
           <div className="flex flex-col items-center gap-4">
