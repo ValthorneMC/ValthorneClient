@@ -224,7 +224,11 @@ pub struct AdvancedConfig {
 
 fn default_min_ram() -> f64 { 2.0 }
 fn default_max_ram() -> f64 { 4.0 }
-fn default_gc() -> String { "G1".to_string() }
+// ZGC gave clearly shorter frame stalls than G1 on an Apple Silicon Mac; other
+// platforms have not been measured. A collector already saved in launcher.json wins.
+pub fn default_gc() -> String {
+    if cfg!(target_os = "macos") { "ZGC" } else { "G1" }.to_string()
+}
 fn default_width() -> u32 { 1280 }
 fn default_height() -> u32 { 720 }
 fn default_language() -> String { "auto".to_string() }
@@ -262,7 +266,7 @@ impl Default for AdvancedConfig {
     fn default() -> Self {
         Self {
             jvm_args: String::new(),
-            garbage_collector: "G1".to_string(),
+            garbage_collector: default_gc(),
             window_width: 1280,
             window_height: 720,
         }

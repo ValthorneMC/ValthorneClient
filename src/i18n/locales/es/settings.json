@@ -18,6 +18,7 @@
     "gcHint": "El Garbage Collector (GC) libera memoria no utilizada en Java. G1 es balanceado, ZGC tiene pausas ultra-bajas para gaming, y Parallel maximiza el rendimiento.",
     "gcRecommended": "Recomendado",
     "gcLowLatency": "Baja latencia",
+    "gcBalanced": "Equilibrado",
     "gcHighPerformance": "Alto rendimiento",
     "extraArgs": "Argumentos JVM Adicionales",
     "extraArgsHint": "Utiliza este campo solo si sabes lo que estás haciendo."

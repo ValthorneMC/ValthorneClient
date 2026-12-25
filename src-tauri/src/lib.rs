@@ -146,10 +146,11 @@ async fn launch_minecraft_with_auth(
     let max_ram = max_ram_gb.unwrap_or(4.0);
     
     let (jvm_args_config, gc_config, window_width, window_height) = load_advanced_config().await.unwrap_or((
-        String::new(), "G1".to_string(), 1280, 720
+        String::new(), crate::models::default_gc(), 1280, 720
     ));
     
-    let mut jvm_args = crate::launcher::build_minecraft_jvm_args(min_ram, max_ram, &gc_config, &jvm_args_config)?;
+    let java_version = crate::java_install::required_java_version(&instance_dir, minecraft_version).await;
+    let mut jvm_args = crate::launcher::build_minecraft_jvm_args(min_ram, max_ram, java_version, &gc_config, &jvm_args_config)?;
     
     let vanilla_metadata_path = instance_dir.join("versions").join(minecraft_version)
         .join(format!("{minecraft_version}.json"));
