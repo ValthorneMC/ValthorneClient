@@ -12,6 +12,8 @@
   "launchFailed": "Error launching {{name}}",
   "assetsDownloadFailed": "Error downloading the instance assets",
   "distributionLoaded": "Instance loaded successfully!",
+  "distributionReloaded": "Distribution reloaded: v{{version}}",
+  "reloadDistribution": "Reload distribution",
   "distributionFailed": "The distribution could not be loaded",
   "loadingDistribution": "Loading distribution...",
   "downloadingAssets": "Downloading instance assets...",

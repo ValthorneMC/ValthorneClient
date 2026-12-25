@@ -12,6 +12,8 @@
   "launchFailed": "Error lanzando {{name}}",
   "assetsDownloadFailed": "Error descargando assets de la instancia",
   "distributionLoaded": "¡Instancia cargada correctamente!",
+  "distributionReloaded": "Distribución recargada: v{{version}}",
+  "reloadDistribution": "Recargar distribución",
   "distributionFailed": "Error al cargar la distribución",
   "loadingDistribution": "Cargando distribución...",
   "downloadingAssets": "Descargando assets de instancia...",
