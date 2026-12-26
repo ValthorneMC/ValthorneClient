@@ -8,8 +8,8 @@
   "java": {
     "title": "Configuración de Java",
     "ram": "Memoria RAM",
-    "minRam": "RAM Mínima",
-    "maxRam": "RAM Máxima",
+    "minRam": "RAM mínima",
+    "maxRam": "RAM máxima",
     "gigabytes": "GB"
   },
   "jvm": {
@@ -41,7 +41,7 @@
     "download": "Descargar actualización",
     "install": "Instalar actualización",
     "available": "Actualización {{version}} disponible",
-    "confirmTitle": "Instalar Actualización",
+    "confirmTitle": "Instalar actualización",
     "confirmBody": "¿Estás seguro de que quieres instalar la actualización? La aplicación se reiniciará después de la instalación.",
     "confirmInstall": "Instalar"
   },
@@ -56,13 +56,16 @@
     "hint": "Muestra el estado del cliente en tu perfil de Discord",
     "enabled": "Activado",
     "disabled": "Desactivado",
-    "toastEnabled": "Discord RPC activado",
-    "toastDisabled": "Discord RPC desactivado",
     "toastFailed": "Error al cambiar estado de Discord RPC"
   },
   "performance": {
     "title": "Rendimiento",
     "animatedBackgrounds": "Fondos animados",
-    "backgroundHint": "Desactivados por defecto para reducir el consumo. Si los activas, se pausan cuando la ventana pierde el foco."
+    "backgroundHint": "Se pausan cuando la ventana pierde el foco. Desactívalos para reducir el consumo."
+  },
+  "sections": {
+    "general": "General",
+    "game": "Juego",
+    "updates": "Actualizaciones"
   }
 }

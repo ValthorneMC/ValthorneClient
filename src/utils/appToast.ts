@@ -1,19 +1,13 @@
-import { toast } from "vibe-toast";
+import { toastStore, type ToastType } from "@/utils/toast";
 
-export type AppToastType = "success" | "error" | "info";
+export type AppToastType = ToastType;
 
-// Only one toast should ever be visible at a time - showing several at once
-// (e.g. "Capa activada" + "Skin actualizada" back to back) feels intrusive.
-// Dismissing whatever is currently showing before raising a new one keeps
-// this true app-wide without every call site having to coordinate.
+// A new message replaces the previous one, so they never pile up. Progress and
+// update notices have their own ids and are left alone.
 export function addAppToast(
   message: string,
   type: AppToastType = "info",
   duration = 5000
 ) {
-  toast.dismissAll();
-  const opts = { duration };
-  if (type === "success") toast.success(message, opts);
-  else if (type === "error") toast.error(message, opts);
-  else toast.info(message, opts);
+  toastStore.show({ id: "app-message", title: message, type, duration });
 }

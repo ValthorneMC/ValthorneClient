@@ -48,14 +48,20 @@ pub async fn set_downloading_state(state: State<'_, Arc<Mutex<bool>>>, is_downlo
 }
 
 #[tauri::command]
-pub async fn download_java(version: String, app_handle: AppHandle, state: State<'_, Arc<Mutex<bool>>>) -> Result<String, String> {
+pub async fn download_java(
+    version: String,
+    launch_id: Option<u64>,
+    app_handle: AppHandle,
+    state: State<'_, Arc<Mutex<bool>>>,
+    cancel: State<'_, crate::launch_cancel::LaunchCancel>,
+) -> Result<String, String> {
     if let Ok(mut downloading) = state.lock() {
         *downloading = true;
     }
 
     // Clear the flag on failure too: a download that errored out used to leave the
     // launcher convinced one was still running, which blocked closing the app
-    let result = download_java_inner(version, app_handle).await;
+    let result = cancel.run(launch_id, download_java_inner(version, app_handle)).await;
 
     if let Ok(mut downloading) = state.lock() {
         *downloading = false;

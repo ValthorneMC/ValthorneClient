@@ -18,6 +18,7 @@ mod models;
 mod versions;
 mod launcher;
 mod java_install;
+mod launch_cancel;
 mod launch_preparation;
 mod utils;
 mod sessions_api;
@@ -94,14 +95,21 @@ async fn prepare_and_launch_minecraft(
     access_token: String,
     min_ram_gb: Option<f64>,
     max_ram_gb: Option<f64>,
+    launch_id: Option<u64>,
+    cancel: tauri::State<'_, launch_cancel::LaunchCancel>,
 ) -> Result<String, String> {
     if let Ok(mut downloading) = state.lock() { *downloading = true; }
-    let result = async {
+    let result = cancel.run(launch_id, async {
         let prepared = crate::commands::prepare_instance_assets(instance_id.clone(), minecraft_version.clone(), app_handle.clone()).await?;
         launch_minecraft_with_auth(&app_handle, &instance_id, &minecraft_version, &java_path, &access_token, min_ram_gb, max_ram_gb, Some(prepared)).await
-    }.await;
+    }).await;
     if let Ok(mut downloading) = state.lock() { *downloading = false; }
     result
+}
+
+#[tauri::command]
+fn cancel_launch(launch_id: u64, cancel: tauri::State<'_, launch_cancel::LaunchCancel>) {
+    cancel.cancel(launch_id);
 }
 
 /// Finds the Fabric profile JSON, or falls back to the vanilla version's JSON
@@ -323,6 +331,7 @@ pub fn run() {
             Ok(())
         })
         .manage(is_downloading)
+        .manage(launch_cancel::LaunchCancel::default())
         .manage(minecraft_processes.clone())
         .manage(crate::commands::PendingUpdateState::default())
         .on_window_event(move |window, event| {
@@ -349,6 +358,7 @@ pub fn run() {
             create_instance_directory,
             launch_minecraft_with_java,
             prepare_and_launch_minecraft,
+            cancel_launch,
             get_required_java_version_command,
             check_java_version,
             download_java,

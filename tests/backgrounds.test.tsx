@@ -4,11 +4,11 @@ import { expect, test, vi } from 'vitest';
 import { useAnimatedBackgrounds, setAnimatedBackgrounds } from '../src/hooks/useAnimatedBackgrounds';
 import { useBackgroundVideoPlayback } from '../src/hooks/useBackgroundVideoPlayback';
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
-test('uses a static default and propagates persisted animation preferences to mounted views', async () => {
+test('animates by default and propagates persisted animation preferences to mounted views', async () => {
   localStorage.clear(); const host=document.createElement('div'),root=createRoot(host);
   function Probe(){const enabled=useAnimatedBackgrounds();return <span>{String(enabled)}</span>;}
   try {
-    await act(async()=>root.render(<Probe/>)); expect(host.textContent).toBe('false');
+    await act(async()=>root.render(<Probe/>)); expect(host.textContent).toBe('true');
     await act(async()=>setAnimatedBackgrounds(true)); expect(host.textContent).toBe('true'); expect(localStorage.getItem('valthorne_animated_backgrounds')).toBe('true');
     await act(async()=>setAnimatedBackgrounds(false)); expect(host.textContent).toBe('false');
   } finally {await act(async()=>root.unmount()); localStorage.clear();}

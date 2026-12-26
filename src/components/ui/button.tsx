@@ -4,31 +4,28 @@ import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "@/lib/utils"
 
+// The only button styles in the launcher. Hover changes colour and nothing else.
 const buttonVariants = cva(
-  "inline-flex items-center justify-center whitespace-nowrap rounded-xl text-sm font-medium transition-all duration-300 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl font-semibold transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
-        default:
-          "bg-primary text-primary-foreground shadow hover:bg-primary/90 hover:scale-105",
-        destructive:
-          "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90 hover:scale-105",
-        outline:
-          "border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground hover:scale-105",
-        secondary:
-          "bg-secondary text-secondary-foreground shadow-sm hover:bg-secondary/80 hover:scale-105",
-        ghost: "hover:bg-accent hover:text-accent-foreground hover:scale-105",
-        link: "text-primary underline-offset-4 hover:underline",
+        hero: "border border-white/25 bg-black/75 font-heading font-bold text-white hover:border-primary hover:bg-black",
+        primary: "bg-white text-black hover:bg-[#d9d9d9]",
+        secondary: "border border-white/10 bg-[#161616] text-foreground hover:border-white/25 hover:bg-[#1f1f1f]",
+        outline: "border border-white/15 text-foreground hover:border-white/30 hover:bg-[#161616]",
+        ghost: "text-muted-foreground hover:bg-secondary hover:text-foreground",
+        danger: "bg-destructive text-white hover:bg-[#f05a5f]",
       },
       size: {
-        default: "h-9 px-4 py-2",
-        sm: "h-8 rounded-xl px-3 text-xs",
-        lg: "h-10 rounded-xl px-8",
-        icon: "h-9 w-9 rounded-xl",
+        default: "h-10 px-4 text-sm",
+        sm: "h-8 px-3 text-xs",
+        hero: "h-20 w-96 rounded-2xl text-3xl tabular-nums",
+        icon: "h-9 w-9",
       },
     },
     defaultVariants: {
-      variant: "default",
+      variant: "secondary",
       size: "default",
     },
   }
@@ -41,12 +38,13 @@ export interface ButtonProps
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
+  ({ className, variant, size, asChild = false, type = "button", ...props }, ref) => {
     const Comp = asChild ? Slot : "button"
     return (
       <Comp
         className={cn(buttonVariants({ variant, size, className }))}
         ref={ref}
+        type={type}
         {...props}
       />
     )

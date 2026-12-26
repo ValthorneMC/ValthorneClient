@@ -5,7 +5,7 @@ const EVENT = 'valthorne-background-preference';
 let override: boolean | undefined;
 function snapshot() {
   if (override !== undefined) return override;
-  try { return localStorage.getItem(KEY) === 'true'; } catch { return false; }
+  try { return localStorage.getItem(KEY) !== 'false'; } catch { return true; }
 }
 function subscribe(changed: () => void) {
   window.addEventListener(EVENT, changed);
@@ -18,4 +18,4 @@ export function setAnimatedBackgrounds(enabled: boolean) {
   try { localStorage.setItem(KEY, String(enabled)); override = undefined; } catch {}
   window.dispatchEvent(new Event(EVENT));
 }
-export function useAnimatedBackgrounds() { return useSyncExternalStore(subscribe, snapshot, () => false); }
+export function useAnimatedBackgrounds() { return useSyncExternalStore(subscribe, snapshot, () => true); }

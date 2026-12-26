@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { LogOut, Plus } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import Tooltip from '@/components/ui/Tooltip';
+import { Check, ChevronDown, LogOut, Plus } from 'lucide-react';
 import { Avatar } from '@/components/Avatar';
+import { cn } from '@/lib/utils';
+import { usePresence } from '@/hooks/usePresence';
 
 interface AuthSession {
   access_token: string;
@@ -28,6 +28,8 @@ interface UserProfileProps {
   onAddAccount: () => void;
 }
 
+const row = 'flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm transition-colors hover:bg-secondary';
+
 const UserProfile: React.FC<UserProfileProps> = ({
   accounts,
   currentAccount,
@@ -36,71 +38,70 @@ const UserProfile: React.FC<UserProfileProps> = ({
   onAddAccount
 }) => {
   const { t } = useTranslation('common');
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const menu = usePresence(open, 130);
+  const shown = currentAccount ?? accounts[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [open]);
+
+  if (!shown) return null;
 
   return (
-    <div className="flex items-center space-x-2 glass-card rounded-2xl px-4 py-2 border border-white/10 select-none backdrop-blur-md">
-      
-      <div className="flex items-center space-x-2">
-        {accounts.map((account) => (
-          <div key={account.id} className="relative">
-            <Tooltip content={account.user.username} side="top">
-              <button
-                type="button"
-                aria-label={account.user.username}
-                aria-pressed={account.id === currentAccount?.id}
-                className={`w-8 h-8 rounded-xl border-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d4af37] transition-all duration-300 ease-out select-none overflow-hidden ${
-                  account.id === currentAccount?.id
-                    ? 'border-[#d4af37] shadow-lg neon-glow-cyan scale-110'
-                    : 'border-white/20 hover:border-[#d4af37]/50 hover:scale-105'
-                }`}
-                onClick={() => {
-                  if (account.id !== currentAccount?.id) {
-                    onSwitchAccount(account);
-                  }
-                }}
-              >
-                <Avatar
-                  uuid={account.user.uuid}
-                  username={account.user.username}
-                  size={32}
-                  overlay={true}
-                  className="w-full h-full object-cover"
-                />
-              </button>
-            </Tooltip>
-            
-            {account.id === currentAccount?.id && (
-              <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-[#d4af37] rounded-full border-2 border-black shadow-lg neon-glow-cyan"></div>
-            )}
-          </div>
-        ))}
-      </div>
+    <div ref={root} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(value => !value)}
+        className="flex h-10 items-center gap-2 rounded-lg border bg-background pl-2 pr-3 text-sm font-medium transition-colors hover:bg-muted"
+      >
+        <Avatar uuid={shown.user.uuid} username={shown.user.username} size={32} overlay className="h-6 w-6 rounded" />
+        {shown.user.username}
+        <ChevronDown aria-hidden="true" className={cn('h-4 w-4 text-muted-foreground transition-transform', open && 'rotate-180')} />
+      </button>
 
-      
-      <Tooltip content={t('account.add')} side="top">
-        <Button
-          aria-label={t('account.add')}
-          onClick={onAddAccount}
-          size="sm"
-          variant="ghost"
-          className="w-8 h-8 p-0 text-white/60 hover:text-white glass-light hover:bg-white/10 rounded-xl border border-white/10 hover:border-[#d4af37]/30 select-none transition-all duration-300 ease-out hover:scale-105"
-        >
-          <Plus className="w-4 h-4" />
-        </Button>
-      </Tooltip>
-
-      
-      <Tooltip content={t('account.logout')} side="top">
-        <Button
-          aria-label={t('account.logout')}
-          onClick={() => currentAccount && onLogoutAccount(currentAccount.id)}
-          size="sm"
-          variant="ghost"
-          className="w-8 h-8 p-0 text-white/60 hover:text-[#7c4dbd] glass-light hover:bg-[#7c4dbd]/10 rounded-xl border border-white/10 hover:border-[#7c4dbd]/30 select-none transition-all duration-300 ease-out hover:scale-105 neon-glow-magenta-hover"
-        >
-          <LogOut className="w-4 h-4" />
-        </Button>
-      </Tooltip>
+      {menu.mounted && (
+        <div data-closing={menu.closing || undefined} className="menu-motion absolute right-0 top-full mt-2 w-56 origin-top-right rounded-xl border bg-popover p-1">
+          {accounts.map((account) => (
+            <button
+              key={account.id}
+              type="button"
+              aria-pressed={account.id === currentAccount?.id}
+              className={row}
+              onClick={() => {
+                setOpen(false);
+                if (account.id !== currentAccount?.id) onSwitchAccount(account);
+              }}
+            >
+              <Avatar uuid={account.user.uuid} username={account.user.username} size={32} overlay className="h-6 w-6 rounded" />
+              <span className="min-w-0 flex-1 truncate">{account.user.username}</span>
+              {account.id === currentAccount?.id && <Check aria-hidden="true" className="h-4 w-4 text-primary" />}
+            </button>
+          ))}
+          <div className="my-1 border-t" />
+          <button type="button" className={row} onClick={() => { setOpen(false); onAddAccount(); }}>
+            <Plus aria-hidden="true" className="mx-1 h-4 w-4 text-muted-foreground" />
+            {t('account.add')}
+          </button>
+          {currentAccount && (
+            <button type="button" className={cn(row, 'text-destructive')} onClick={() => { setOpen(false); onLogoutAccount(currentAccount.id); }}>
+              <LogOut aria-hidden="true" className="mx-1 h-4 w-4" />
+              {t('account.logout')}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };

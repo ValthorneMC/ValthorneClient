@@ -368,7 +368,7 @@ export const SkinPreviewRenderer: React.FC<SkinPreviewRendererProps> = ({
       {active && error && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center text-sm text-white/70" role="alert">
           <p>{t('previewUnavailable')}</p>
-          <button type="button" className="rounded-lg bg-white/10 px-3 py-2 text-white hover:bg-white/20" onClick={event => { event.stopPropagation(); retry(); }}>{t('retryPreview')}</button>
+          <button type="button" className="rounded-lg bg-secondary px-3 py-2 text-foreground" onClick={event => { event.stopPropagation(); retry(); }}>{t('retryPreview')}</button>
         </div>
       )}
 

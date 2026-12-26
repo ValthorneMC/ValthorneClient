@@ -200,11 +200,8 @@ async fn try_download(client: &reqwest::Client, url: &str, job: &Job, progress: 
     part_name.push(".vpart");
     let part = parent.join(part_name);
 
-    let result = write_verified(response, &part, job, progress, counted).await;
-    if result.is_err() {
-        let _ = tokio::fs::remove_file(&part).await;
-        return result;
-    }
+    let _discard = crate::utils::Discard::new(part.clone());
+    write_verified(response, &part, job, progress, counted).await?;
     tokio::fs::rename(&part, &job.dest).await.map_err(|e| e.to_string())
 }
 
@@ -347,7 +344,8 @@ async fn download_jobs(app: &AppHandle, jobs: Vec<Job>, report: bool, range: (f6
     let total: u64 = jobs.iter().map(|j| j.size).sum();
     let progress = Arc::new(AtomicU64::new(0));
 
-    let ticker = {
+    // Aborted on drop, so a cancelled launch does not leave it reporting forever.
+    let ticker = AbortOnDrop({
         let (app, progress) = (app.clone(), progress.clone());
         tokio::spawn(async move {
             loop {
@@ -357,7 +355,7 @@ async fn download_jobs(app: &AppHandle, jobs: Vec<Job>, report: bool, range: (f6
                 tokio::time::sleep(Duration::from_millis(250)).await;
             }
         })
-    };
+    });
 
     let results: Vec<Result<(), String>> = stream::iter(jobs)
         .map(|job| {
@@ -372,7 +370,7 @@ async fn download_jobs(app: &AppHandle, jobs: Vec<Job>, report: bool, range: (f6
         .collect()
         .await;
 
-    ticker.abort();
+    drop(ticker);
     if report {
         emit_progress(app, total, total, range);
     }
@@ -382,6 +380,14 @@ async fn download_jobs(app: &AppHandle, jobs: Vec<Job>, report: bool, range: (f6
         Ok(())
     } else {
         Err(format!("{} archivos fallaron; primero: {}", errors.len(), errors[0]))
+    }
+}
+
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 

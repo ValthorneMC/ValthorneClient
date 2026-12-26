@@ -84,7 +84,8 @@ pub async fn download_file_checked(
         .map_err(|e| format!("Failed to create parent directory {}: {}", parent_dir.display(), e))?;
 
     let tmp_path = file_path.with_extension(format!("{}.vc.tmp", uuid::Uuid::new_v4()));
-    let result = async {
+    let _discard = crate::utils::Discard::new(tmp_path.clone());
+    async {
         let mut tmp_file = tokio::fs::File::create(&tmp_path)
             .await
             .map_err(|e| format!("Failed to create temp file {}: {}", tmp_path.display(), e))?;
@@ -126,11 +127,7 @@ pub async fn download_file_checked(
 
         Ok(())
     }
-    .await;
-    if result.is_err() {
-        let _ = tokio::fs::remove_file(&tmp_path).await;
-    }
-    result
+    .await
 }
 
 /// Delay before retry `attempt` (1-based): exponential backoff (1s, 2s, 4s, ...) capped at
