@@ -99,11 +99,10 @@ mod tests {
                     .await
             })
         };
-        let written = |dir: &std::path::Path| {
-            std::fs::read_dir(dir).unwrap().flatten().any(|f| f.metadata().is_ok_and(|m| m.len() > 0))
-        };
+        // Only that the temp file exists: Windows reports a stale size for a file still being written
+        let started = |dir: &std::path::Path| std::fs::read_dir(dir).unwrap().count() > 0;
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            while !written(&dir) {
+            while !started(&dir) {
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             }
         })
