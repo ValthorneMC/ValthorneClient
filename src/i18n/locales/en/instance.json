@@ -18,5 +18,12 @@
   "assetsDownloaded": "Assets downloaded",
   "downloadingAssetsShort": "Downloading instance assets",
   "holdToStop": "Hold to stop",
-  "cancel": "Cancel"
+  "cancel": "Cancel",
+  "crash": {
+    "title": "Minecraft closed",
+    "body": "The game closed because of an error. If it happens again, send us the report.",
+    "open": "View report",
+    "copy": "Copy",
+    "copied": "Copied"
+  }
 }

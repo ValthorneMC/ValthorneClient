@@ -199,6 +199,8 @@ pub struct LauncherConfig {
     #[serde(default = "default_language")]
     pub language: String,
     #[serde(default)]
+    pub preferences: Preferences,
+    #[serde(default)]
     pub last_updated: String,
 }
 
@@ -208,6 +210,19 @@ pub struct RamConfig {
     pub min_ram: f64,
     #[serde(default = "default_max_ram")]
     pub max_ram: f64,
+    /// The player moved the slider; until then the pack's recommendation applies.
+    #[serde(default)]
+    pub custom: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Preferences {
+    #[serde(default)]
+    pub join_server: bool,
+    #[serde(default)]
+    pub minimize_on_play: bool,
+    #[serde(default)]
+    pub fullscreen: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -248,6 +263,7 @@ impl Default for LauncherConfig {
             ram_config: RamConfig::default(),
             advanced_config: AdvancedConfig::default(),
             language: default_language(),
+            preferences: Preferences::default(),
             last_updated: chrono::Utc::now().to_rfc3339(),
         }
     }
@@ -258,6 +274,7 @@ impl Default for RamConfig {
         Self {
             min_ram: 2.0,
             max_ram: 4.0,
+            custom: false,
         }
     }
 }

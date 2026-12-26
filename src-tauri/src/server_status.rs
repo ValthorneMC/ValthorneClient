@@ -1,3 +1,6 @@
+pub(crate) const HOST: &str = "playvalthorne.com";
+pub(crate) const PORT: u16 = 25565;
+
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -94,7 +97,7 @@ async fn ping_server(host: &str, port: u16) -> anyhow::Result<ServerStatus> {
 /// If the server doesn't respond within 5s, it's reported as offline instead of propagating the error.
 #[tauri::command]
 pub async fn get_valthorne_server_status() -> Result<ServerStatus, String> {
-    match timeout(Duration::from_secs(5), ping_server("playvalthorne.com", 25565)).await {
+    match timeout(Duration::from_secs(5), ping_server(HOST, PORT)).await {
         Ok(Ok(status)) => Ok(status),
         _ => Ok(ServerStatus {
             online: false,

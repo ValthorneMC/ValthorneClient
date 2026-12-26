@@ -30,8 +30,11 @@ export class SkinStorageService {
         isMojangSynced: skinData.isMojangSynced || false
       };
 
-      const updatedMetadata = existingMetadata.filter(m => m.id !== skinData.id);
-      updatedMetadata.push(metadata);
+      // In place, so the library does not reorder itself when a skin is worn
+      const index = existingMetadata.findIndex(m => m.id === skinData.id);
+      const updatedMetadata = index < 0
+        ? [...existingMetadata, metadata]
+        : existingMetadata.map((m, i) => (i === index ? metadata : m));
 
       localStorage.setItem(SKINS_METADATA_KEY, JSON.stringify(updatedMetadata));
     } catch (error) {

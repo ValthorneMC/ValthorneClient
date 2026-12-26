@@ -13,6 +13,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useDropzone } from 'react-dropzone';
 import { logger } from '@/utils/logger';
 import { translateBackendError } from '@/i18n';
+import { downloadTexture, inspectSkin, skinErrorKey } from '@/services/skin/skinTexture';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/Spinner';
 import { cn } from '@/lib/utils';
@@ -383,6 +384,11 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
 
     try {
       const buffer = await file.arrayBuffer();
+      const info = await inspectSkin(buffer);
+      if (info && (info.width !== 64 || (info.height !== 64 && info.height !== 32))) {
+        addToast?.(t('toast.badSize'), 'error');
+        return;
+      }
 
       const newSkin: SkinData = {
         id: `skin_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
@@ -390,7 +396,7 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
         fileData: buffer,
         url: '',
         textureId: '',
-        variant: 'classic',
+        variant: info?.variant ?? 'classic',
         uploadedAt: new Date(),
         isActive: false,
         isMojangSynced: false
@@ -432,12 +438,7 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
     }
 
     if (skin.url && skin.url.trim() !== '') {
-      const response = await fetch(skin.url);
-      if (!response.ok) {
-        throw new Error(`No se pudo descargar la skin desde la URL (${response.status})`);
-      }
-      const blob = await response.blob();
-      const arrayBuffer = await blob.arrayBuffer();
+      const arrayBuffer = await downloadTexture(skin.url);
 
       const updatedSkin = { ...skin, fileData: arrayBuffer };
       await SkinStorageService.saveSkin(updatedSkin);
@@ -448,8 +449,48 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
     throw new Error(`La skin "${skin.name || skin.id}" no tiene datos disponibles. Por favor, vuelve a subirla.`);
   }, []);
 
+  const saveMojangSkin = useCallback(async (mojang: { url: string; textureId: string; variant: SkinModel }, name: string) => {
+    const skin: SkinData = {
+      id: `skin_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
+      name,
+      fileData: await downloadTexture(mojang.url),
+      url: mojang.url,
+      textureId: mojang.textureId,
+      variant: mojang.variant,
+      uploadedAt: new Date(),
+      isActive: false,
+      isMojangSynced: true,
+    };
+    await SkinStorageService.saveSkin(skin);
+    setSkins([...(await SkinStorageService.getStoredSkins(false))]);
+    return skin;
+  }, []);
+
+  // A skin put on elsewhere (minecraft.net, another launcher) is saved before it is replaced.
+  const keepCurrentSkin = useCallback(async (accessToken: string) => {
+    const response = await invoke<ProfileResponse>('get_minecraft_profile_safe', { accessToken });
+    const worn = (response.status === 'Ok' ? response.profile?.skins ?? [] : []).find((s: MojangSkin) => s.state === 'ACTIVE');
+    if (!worn?.url) return;
+    const stored = await SkinStorageService.getStoredSkins(false);
+    if (stored.some((s) => (s.url && s.url === worn.url) || (s.textureId && s.textureId === worn.id))) return;
+    await saveMojangSkin(
+      { url: worn.url, textureId: worn.id, variant: worn.variant === 'SLIM' ? 'slim' : 'classic' },
+      t('previousSkinName'),
+    );
+  }, [saveMojangSkin, t]);
+
   const handleSelectSkin = useCallback(async (skin: SkinData) => {
     if (isUploading || (!externalActiveSkin && selectedSkinId === skin.id)) return;
+
+    const previous = { id: selectedSkinId, external: externalActiveSkin };
+    const revert = async (error: unknown) => {
+      void logger.warn('Skin not changed', String(error), 'SkinManager');
+      await SkinStorageService.setActiveSkin(previous.id ?? '');
+      setSelectedSkinId(previous.id);
+      setExternalActiveSkin(previous.external);
+      refreshAvatars();
+      addToast?.(t(`toast.${skinErrorKey(error)}`), 'error');
+    };
 
     // Optimistically resolve the "which skin is active" mismatch immediately - don't wait
     // for the next periodic Mojang sync to clear the external-skin card.
@@ -472,10 +513,8 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
       const fileData = await getSkinFileData(skin);
 
       const accessToken = await getValidMinecraftToken();
-      if (!accessToken) {
-        setIsUploading(false);
-        return;
-      }
+      if (!accessToken) throw new Error('401');
+      await keepCurrentSkin(accessToken);
 
       const tempFilePath = await invoke<string>('create_temp_file', {
         fileName: `skin_${Date.now()}.png`,
@@ -486,14 +525,13 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
       const variant = currentStoredSkin?.variant || skin.variant || 'classic';
 
       lastUploadTimeRef.current = Date.now();
-      try {
-        await invoke('upload_skin_to_mojang', {
-          filePath: tempFilePath,
-          variant: variant,
-          accessToken
-        });
+      await invoke('upload_skin_to_mojang', {
+        filePath: tempFilePath,
+        variant: variant,
+        accessToken
+      });
 
-        try {
+      try {
           const profileResponse = await invoke<ProfileResponse>('get_minecraft_profile_safe', {
             accessToken
           });
@@ -515,24 +553,15 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
               setSkins([...updatedSkins]);
             }
           }
-        } catch (err) {
-          // ignorar
-        }
-      } catch (uploadError: any) {
-        if (uploadError?.message?.includes('429') || uploadError?.message?.includes('rate limit')) {
-          addToast?.(t('toast.rateLimited'), 'info');
-        } else if (uploadError?.message?.includes('401') || uploadError?.message?.includes('Unauthorized')) {
-          addToast?.(t('toast.sessionExpiredLocal'), 'info');
-        } else {
-          void logger.warn('Error uploading to Mojang (skin active locally)', uploadError, 'SkinManager');
-        }
+      } catch (err) {
+        // The next periodic sync picks up the new URL
       }
     } catch (error) {
-      void logger.warn('Error processing skin for Mojang (skin active locally)', String(error), 'SkinManager');
+      await revert(error);
     } finally {
       setIsUploading(false);
     }
-  }, [isUploading, selectedSkinId, externalActiveSkin, addToast, getValidMinecraftToken, getSkinFileData, getSkinWithFileData]);
+  }, [isUploading, selectedSkinId, externalActiveSkin, addToast, getValidMinecraftToken, getSkinFileData, getSkinWithFileData, keepCurrentSkin, t]);
 
   // Downloads the texture of whatever skin is currently active on Mojang but not saved
   // locally, and adds it to the library as a normal (editable, deletable) skin.
@@ -541,25 +570,7 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
 
     setIsImportingExternal(true);
     try {
-      const response = await fetch(externalActiveSkin.url);
-      if (!response.ok) {
-        throw new Error(`No se pudo descargar la skin (${response.status})`);
-      }
-      const arrayBuffer = await response.arrayBuffer();
-
-      const importedSkin: SkinData = {
-        id: `skin_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-        name: 'Skin importada',
-        fileData: arrayBuffer,
-        url: externalActiveSkin.url,
-        textureId: externalActiveSkin.textureId,
-        variant: externalActiveSkin.variant,
-        uploadedAt: new Date(),
-        isActive: true,
-        isMojangSynced: true,
-      };
-
-      await SkinStorageService.saveSkin(importedSkin);
+      const importedSkin = await saveMojangSkin(externalActiveSkin, t('importedName'));
       await SkinStorageService.setActiveSkin(importedSkin.id);
 
       setExternalActiveSkin(null);
@@ -573,7 +584,7 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
     } finally {
       setIsImportingExternal(false);
     }
-  }, [externalActiveSkin, isImportingExternal, addToast]);
+  }, [externalActiveSkin, isImportingExternal, addToast, saveMojangSkin, t]);
 
   const handleDeleteSkin = useCallback(async (skinId: string, event: React.MouseEvent) => {
     event.stopPropagation();
@@ -694,12 +705,16 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
 
     setPendingTextureFile(file);
     setPendingTexturePreviewUrl(URL.createObjectURL(file));
+    void file.arrayBuffer().then(inspectSkin).then((info) => {
+      if (info) setPendingVariant(info.variant);
+    });
   }, [addToast, pendingTexturePreviewUrl]);
 
   const handleSaveSkinEdits = useCallback(async () => {
     if (!activeSkin || isSavingEdits) return;
 
     setIsSavingEdits(true);
+    let uploadFailure: unknown;
 
     try {
       let workingSkin: SkinData = { ...activeSkin, variant: pendingVariant };
@@ -736,7 +751,8 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
           const fileData = await getSkinFileData(workingSkin);
           const accessToken = await getValidMinecraftToken();
 
-          if (accessToken) {
+          if (!accessToken) throw new Error('401');
+          {
             const tempFilePath = await invoke<string>('create_temp_file', {
               fileName: `skin_${Date.now()}.png`,
               fileData: Array.from(new Uint8Array(fileData)),
@@ -771,6 +787,7 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
             }
           }
         } catch (uploadError) {
+          uploadFailure = uploadError;
           void logger.warn('Error subiendo textura editada a Mojang', String(uploadError), 'SkinManager');
         }
       }
@@ -786,7 +803,8 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
       }
 
       refreshAvatars();
-      addToast?.(t('toast.updated'), 'success');
+      if (uploadFailure) addToast?.(t(`toast.${skinErrorKey(uploadFailure)}`), 'error');
+      else addToast?.(t('toast.updated'), 'success');
       handleCloseEditModal();
     } catch (error) {
       void logger.error('Error guardando cambios de skin', error, 'SkinManager');

@@ -5,7 +5,7 @@ use tauri::{AppHandle, State};
 use tauri::Emitter;
 use tauri::Manager;
 use crate::UpdateState;
-use crate::models::{LauncherConfig, RamConfig, AdvancedConfig, UpdateInstallOutcome};
+use crate::models::{LauncherConfig, RamConfig, AdvancedConfig, Preferences, UpdateInstallOutcome};
 use crate::models::{DistributionInfo, DistributionManifest, InstanceSummary};
 use std::sync::{Arc, Mutex};
 use std::collections::HashMap;
@@ -592,6 +592,10 @@ async fn load_launcher_config() -> LauncherConfig {
             // Ensure the current version is correct
             let real_version = env!("CARGO_PKG_VERSION").to_string();
             config.update_state.current_version = real_version;
+            // Parallel GC is no longer offered: it only hurt frame times
+            if config.advanced_config.garbage_collector == "Parallel" {
+                config.advanced_config.garbage_collector = crate::models::default_gc();
+            }
             return config;
         }
     }
@@ -608,7 +612,7 @@ async fn load_launcher_config() -> LauncherConfig {
 
     // Migrate ram_config from ram_config.json
     if let Ok((min_ram, max_ram)) = load_ram_config_legacy().await {
-        config.ram_config = RamConfig { min_ram, max_ram };
+        config.ram_config = RamConfig { min_ram, max_ram, custom: false };
     }
 
     // Migrate advanced_config from advanced_config.json
@@ -853,6 +857,22 @@ pub(crate) async fn prepare_instance_assets(
         crate::instances::ensure_mod_loader_libraries(&instance_dir, version_id).await?;
     }
 
+    let cleanup_dir = instance_dir.clone();
+    let cleanup_version = minecraft_version.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        let outdated = std::fs::read_dir(cleanup_dir.join("versions")).into_iter().flatten().flatten()
+            .filter(|entry| entry.path().is_dir())
+            .any(|entry| {
+                let name = entry.file_name().to_string_lossy().to_string();
+                name != cleanup_version && Some(&name) != installed_mod_loader_version_id.as_ref()
+            });
+        if outdated {
+            let removed = crate::maintenance::cleanup_old_versions(&cleanup_dir, &cleanup_version, installed_mod_loader_version_id.as_deref());
+            log::info!("Removed {removed} files left by earlier game versions");
+        }
+    })
+    .await;
+
     emit_stage(&app_handle, 100, "Completed");
     let _ = app_handle.emit("asset-download-completed", serde_json::json!({ "phase": "complete" }));
 
@@ -972,14 +992,76 @@ pub async fn load_advanced_config() -> Result<(String, String, u32, u32), String
 #[tauri::command]
 pub async fn save_ram_config(min_ram: f64, max_ram: f64) -> Result<(), String> {
     let mut config = load_launcher_config().await;
-    config.ram_config = RamConfig { min_ram, max_ram };
+    config.ram_config = RamConfig { min_ram, max_ram, custom: true };
     save_launcher_config_internal(&config).await
 }
 
 #[tauri::command]
 pub async fn load_ram_config() -> Result<(f64, f64), String> {
-    let config = load_launcher_config().await;
-    Ok((config.ram_config.min_ram, config.ram_config.max_ram))
+    let ram = load_launcher_config().await.ram_config;
+    // Older builds saved their 2/4 GB default as if the player had picked it
+    if !ram.custom && ram.min_ram == 2.0 && ram.max_ram == 4.0 {
+        if let Some(recommended) = get_recommended_ram().await {
+            return Ok((ram.min_ram, recommended));
+        }
+    }
+    Ok((ram.min_ram, ram.max_ram))
+}
+
+/// What the pack asks for, scaled down on machines that cannot spare it.
+#[tauri::command]
+pub async fn get_recommended_ram() -> Option<f64> {
+    let settings = crate::dist::cached_manifest().await?.launch_settings;
+    Some(recommended_ram_gb(settings.recommended_ram, settings.min_ram, get_system_ram().ok()?))
+}
+
+fn recommended_ram_gb(recommended_mb: u32, min_mb: u32, system_gb: u32) -> f64 {
+    let gb = |mb: u32| (f64::from(mb) / 1024.0).round();
+    let system = f64::from(system_gb);
+    let half = (system * 0.5).floor();
+    let ceiling = (system * 0.75).floor().max(2.0);
+    gb(recommended_mb).min(half.max(gb(min_mb))).min(ceiling).max(2.0)
+}
+
+#[tauri::command]
+pub async fn load_preferences() -> Result<Preferences, String> {
+    let mut preferences = load_launcher_config().await.preferences;
+    // The game owns this one: F11 changes it too, so read what it actually has
+    let options = crate::launcher::get_instance_directory(DISTRIBUTION_INSTANCE_ID).join("options.txt");
+    if let Some(fullscreen) = tokio::fs::read_to_string(options).await.ok().and_then(|text| option_fullscreen(&text)) {
+        preferences.fullscreen = fullscreen;
+    }
+    Ok(preferences)
+}
+
+#[tauri::command]
+pub async fn save_preferences(preferences: Preferences) -> Result<(), String> {
+    let mut config = load_launcher_config().await;
+    let options = crate::launcher::get_instance_directory(DISTRIBUTION_INSTANCE_ID).join("options.txt");
+    // Only an existing file is edited: creating it would stop the pack from installing its own
+    if let Ok(text) = tokio::fs::read_to_string(&options).await {
+        if option_fullscreen(&text) != Some(preferences.fullscreen) {
+            tokio::fs::write(&options, with_fullscreen(&text, preferences.fullscreen))
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    config.preferences = preferences;
+    save_launcher_config_internal(&config).await
+}
+
+fn option_fullscreen(options: &str) -> Option<bool> {
+    options.lines().find_map(|line| line.strip_prefix("fullscreen:")).map(|value| value.trim() == "true")
+}
+
+fn with_fullscreen(options: &str, fullscreen: bool) -> String {
+    let line = format!("fullscreen:{fullscreen}");
+    let mut lines: Vec<&str> = options.lines().collect();
+    match lines.iter().position(|l| l.starts_with("fullscreen:")) {
+        Some(index) => lines[index] = &line,
+        None => lines.push(&line),
+    }
+    lines.join("\n") + "\n"
 }
 
 #[tauri::command]
@@ -1394,5 +1476,28 @@ mod updater_flow_tests {
         record_check_result(&mut s, None, true);
         assert_eq!(s.available_version, None);
         assert!(!s.downloaded && !s.download_ready);
+    }
+}
+
+#[cfg(test)]
+mod preference_tests {
+    use super::{option_fullscreen, recommended_ram_gb, with_fullscreen};
+
+    #[test]
+    fn recommended_ram_follows_the_pack_without_starving_the_system() {
+        assert_eq!(recommended_ram_gb(8192, 4096, 32), 8.0);
+        assert_eq!(recommended_ram_gb(8192, 4096, 16), 8.0);
+        assert_eq!(recommended_ram_gb(8192, 4096, 12), 6.0);
+        assert_eq!(recommended_ram_gb(8192, 4096, 8), 4.0);
+        assert_eq!(recommended_ram_gb(8192, 4096, 4), 3.0);
+    }
+
+    #[test]
+    fn fullscreen_is_changed_without_touching_other_options() {
+        let options = "fov:0.5\nfullscreen:false\nlang:es_es\n";
+        assert_eq!(option_fullscreen(options), Some(false));
+        assert_eq!(with_fullscreen(options, true), "fov:0.5\nfullscreen:true\nlang:es_es\n");
+        assert_eq!(with_fullscreen("fov:0.5\n", true), "fov:0.5\nfullscreen:true\n");
+        assert_eq!(option_fullscreen("fov:0.5\n"), None);
     }
 }

@@ -2,7 +2,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 
 const native = vi.hoisted(() => ({
   invoke: vi.fn(async (..._: unknown[]) => undefined as unknown),
-  exit: undefined as undefined | ((event: { payload: { instance_id: string } }) => void),
+  exit: undefined as undefined | ((event: { payload: { instance_id: string; failed?: boolean; details?: string } }) => void),
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -10,7 +10,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 vi.mock('../src/utils/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 
-import { cancelLaunch, startLaunch, stopGame, useLaunch } from '../src/services/launchStore';
+import { cancelLaunch, startLaunch, stopGame, useCrash, useLaunch } from '../src/services/launchStore';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -103,4 +103,39 @@ test('stop waits for the process to exit, and recovers if there is none', async 
   native.invoke.mockRejectedValueOnce('No running Minecraft instance found');
   await stopGame('stop');
   expect(await stateOf('stop')).toBe('idle');
+});
+
+async function crashState() {
+  const host = document.createElement('div'), root = createRoot(host);
+  let dismiss!: () => void;
+  await act(async () => root.render(createElement(() => { const [crash, close] = useCrash(); dismiss = close; return createElement('span', null, crash?.details ?? 'none'); })));
+  const state = host.textContent;
+  await act(async () => { dismiss(); });
+  await act(async () => root.unmount());
+  return state;
+}
+const fail = (id: string, details: string) => native.exit!({ payload: { instance_id: id, failed: true, details } });
+
+test('a game that dies reports the crash, even before the launch command returns', async () => {
+  await startLaunch('crash', async () => true);
+  fail('crash', 'boom');
+  expect(await stateOf('crash')).toBe('idle');
+  expect(await crashState()).toBe('boom');
+  expect(await crashState()).toBe('none');
+
+  const work = deferred();
+  const done = startLaunch('early', () => work.promise);
+  await vi.waitFor(() => expect(native.exit).toBeDefined());
+  fail('early', 'at once');
+  work.resolve(true);
+  await done;
+  expect(await crashState()).toBe('at once');
+});
+
+test('a game the player stops is not a crash', async () => {
+  await startLaunch('stopped', async () => true);
+  await stopGame('stopped');
+  fail('stopped', 'killed');
+  expect(await crashState()).toBe('none');
+  expect(await stateOf('stopped')).toBe('idle');
 });
