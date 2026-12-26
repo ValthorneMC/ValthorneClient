@@ -195,7 +195,7 @@ fn add_library_to_classpath(lib: &serde_json::Value, libs_dir: &Path, jars: &mut
 
 /// Converts Maven coordinates to file path
 /// Example: org.example:artifact:1.0 -> org/example/artifact/1.0/artifact-1.0.jar
-fn maven_to_path(maven_coords: &str) -> Result<String, String> {
+pub(crate) fn maven_to_path(maven_coords: &str) -> Result<String, String> {
     let parts: Vec<&str> = maven_coords.split(':').collect();
     if parts.len() < 3 {
         return Err(format!("Invalid Maven coordinates: {}", maven_coords));

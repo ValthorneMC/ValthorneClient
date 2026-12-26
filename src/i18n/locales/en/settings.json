@@ -1,40 +1,33 @@
 {
   "title": "Settings",
   "language": {
-    "title": "Language",
-    "description": "Choose the launcher language. \"Automatic\" follows your system language.",
-    "auto": "Automatic"
+    "title": "Language"
   },
   "java": {
-    "title": "Java configuration",
+    "title": "Java",
     "ram": "RAM memory",
-    "minRam": "Minimum RAM",
-    "maxRam": "Maximum RAM",
-    "gigabytes": "GB"
+    "gigabytes": "GB",
+    "recommended": "Recommended: {{value}} GB"
   },
   "jvm": {
-    "title": "JVM configuration",
     "garbageCollector": "Garbage collector",
-    "gcHint": "The Garbage Collector (GC) frees unused memory in Java. G1 is balanced, ZGC has ultra-low pauses for gaming, and Parallel maximizes throughput.",
     "gcRecommended": "Recommended",
     "gcLowLatency": "Low latency",
     "gcBalanced": "Balanced",
-    "gcHighPerformance": "High performance",
-    "extraArgs": "Additional JVM arguments",
-    "extraArgsHint": "Only use this field if you know what you are doing."
+    "extraArgs": "JVM arguments",
+    "advanced": "Advanced options"
   },
   "window": {
-    "title": "Window configuration",
-    "resolution": "Resolution",
+    "title": "Window",
     "width": "Width",
-    "height": "Height"
+    "height": "Height",
+    "fullscreen": "Fullscreen"
   },
   "updates": {
     "title": "Updates",
     "readyToInstall": "Update ready to install",
     "newVersionAvailable": "New version available: {{version}}",
     "upToDate": "You are on the latest version",
-    "progress": "Progress",
     "checking": "Checking...",
     "check": "Check for updates",
     "downloading": "Downloading...",
@@ -67,5 +60,40 @@
     "general": "General",
     "game": "Game",
     "updates": "Updates"
+  },
+  "launch": {
+    "title": "When playing",
+    "joinServer": "Join Valthorne directly",
+    "joinServerHint": "Connects to the server as the game opens",
+    "minimize": "Hide the launcher",
+    "minimizeHint": "Minimizes and comes back when you close the game"
+  },
+  "files": {
+    "title": "Files",
+    "screenshots": "Screenshots",
+    "resourcepacks": "Resource packs",
+    "shaderpacks": "Shaders",
+    "crash-reports": "Crash reports"
+  },
+  "repair": {
+    "title": "Repair installation",
+    "hint": "Your worlds, options and screenshots are left alone",
+    "action": "Repair",
+    "clean": "Everything was fine",
+    "fixed_one": "Repaired {{count}} file",
+    "fixed_other": "Repaired {{count}} files",
+    "gameRunning": "Close the game before repairing",
+    "busy": "Another download is in progress",
+    "offline": "You need a connection to repair",
+    "failed": "Could not repair the installation"
+  },
+  "versions": {
+    "title": "Versions",
+    "launcher": "Launcher",
+    "pack": "Mod pack",
+    "minecraft": "Minecraft",
+    "fabric": "Fabric",
+    "java": "Java",
+    "releaseNotes": "What's new on GitHub"
   }
 }

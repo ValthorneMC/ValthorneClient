@@ -18,5 +18,12 @@
   "assetsDownloaded": "Assets descargados",
   "downloadingAssetsShort": "Descargando assets de instancia",
   "holdToStop": "Mantén pulsado para detener",
-  "cancel": "Cancelar"
+  "cancel": "Cancelar",
+  "crash": {
+    "title": "Minecraft se ha cerrado",
+    "body": "El juego se ha cerrado por un error. Si vuelve a pasar, envíanos el informe.",
+    "open": "Ver el informe",
+    "copy": "Copiar",
+    "copied": "Copiado"
+  }
 }

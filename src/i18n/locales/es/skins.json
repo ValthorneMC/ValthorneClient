@@ -28,8 +28,7 @@
     "tooLarge": "El archivo debe ser menor a 24KB",
     "saved": "Skin guardada",
     "uploadFailed": "Error: {{message}}",
-    "rateLimited": "Rate limit. Skin activa localmente",
-    "sessionExpiredLocal": "Sesión expirada. Skin activa localmente",
+    "rateLimited": "Mojang limita los cambios de skin. Espera un minuto",
     "imported": "Skin importada a tu librería",
     "importFailed": "No se pudo importar la skin",
     "cannotDeleteSelected": "No puedes eliminar la skin seleccionada",
@@ -42,8 +41,13 @@
     "capeRemoved": "Capa quitada",
     "capeRemoveFailed": "Error al quitar la capa",
     "updated": "Skin actualizada",
-    "saveChangesFailed": "Error al guardar los cambios"
+    "saveChangesFailed": "Error al guardar los cambios",
+    "sessionExpired": "Tu sesión ha caducado. Vuelve a iniciar sesión",
+    "changeFailed": "No se pudo cambiar la skin",
+    "badSize": "La skin debe medir 64x64"
   },
   "previewUnavailable": "No se pudo cargar la previsualización.",
-  "retryPreview": "Reintentar"
+  "retryPreview": "Reintentar",
+  "previousSkinName": "Skin anterior",
+  "importedName": "Skin importada"
 }

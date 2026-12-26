@@ -16,6 +16,9 @@ const IDLE: Launch = { state: 'idle', startTime: 0, cancelling: false };
 const launches = new Map<string, Launch>();
 const pending = new Map<string, { controller: AbortController; launchId: number; exited: boolean }>();
 const listeners = new Set<() => void>();
+const stopping = new Set<string>();
+export type Crash = { report: string | null; details: string };
+let crash: Crash | null = null;
 let exitListener: Promise<unknown> | undefined;
 let lastLaunchId = 0;
 
@@ -33,7 +36,16 @@ function recordPlayTime(instanceId: string, startTime: number) {
   window.dispatchEvent(new CustomEvent('playtime_updated', { detail: { instanceId } }));
 }
 
-function gameEnded(instanceId: string) {
+type Exit = { instance_id: string; failed?: boolean; report?: string | null; details?: string | null };
+
+function setCrash(next: Crash | null) {
+  crash = next;
+  listeners.forEach((listener) => listener());
+}
+
+function gameEnded({ instance_id: instanceId, failed, report, details }: Exit) {
+  // A game the player stopped also exits with an error; that is not a crash.
+  if (!stopping.delete(instanceId) && failed) setCrash({ report: report ?? null, details: details ?? '' });
   const launch = get(instanceId);
   if (launch.state === 'playing') {
     recordPlayTime(instanceId, launch.startTime);
@@ -45,7 +57,7 @@ function gameEnded(instanceId: string) {
 }
 
 function watchExits() {
-  exitListener ??= listen<{ instance_id: string }>('minecraft_exited', (event) => gameEnded(event.payload.instance_id))
+  exitListener ??= listen<Exit>('minecraft_exited', (event) => gameEnded(event.payload))
     .catch((error) => {
       exitListener = undefined;
       void logger.error('Could not watch for the game closing', error, 'launchStore');
@@ -90,21 +102,28 @@ export function cancelLaunch(instanceId: string) {
 
 export async function stopGame(instanceId: string) {
   if (get(instanceId).state !== 'playing') return;
+  stopping.add(instanceId);
   try {
     // The exit event moves the button back once the process is really gone.
     await invoke('stop_minecraft_instance', { instanceId });
   } catch (error) {
     void logger.error('Error stopping Minecraft', error, 'launchStore');
-    gameEnded(instanceId);
+    gameEnded({ instance_id: instanceId });
   }
+}
+
+export function useCrash(): [Crash | null, () => void] {
+  return [useSyncExternalStore(subscribe, () => crash), () => setCrash(null)];
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
 }
 
 export function useLaunch(instanceId: string): Launch {
   return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
+    subscribe,
     () => get(instanceId),
   );
 }

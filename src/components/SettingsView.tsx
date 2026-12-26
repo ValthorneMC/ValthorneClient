@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CircleCheck, Download, FolderOpen, Gamepad2, RefreshCw, RotateCw, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronDown, CircleCheck, Download, ExternalLink, FolderOpen, Gamepad2, RefreshCw, RotateCw, SlidersHorizontal, Wrench, X } from 'lucide-react';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { listenScoped } from '@/utils/listenScoped';
 import { invoke } from '@tauri-apps/api/core';
 import { platform } from '@tauri-apps/plugin-os';
 import { Button } from '@/components/ui/button';
@@ -8,13 +10,7 @@ import { Switch } from '@/components/ui/Switch';
 import { Spinner } from '@/components/ui/Spinner';
 import { cn } from '@/lib/utils';
 import LanguageFlag from '@/components/LanguageFlag';
-import {
-  AUTO_LANGUAGE,
-  SUPPORTED_LANGUAGES,
-  changeLanguage,
-  loadLanguagePreference,
-  type LanguagePreference,
-} from '@/i18n';
+import { SUPPORTED_LANGUAGES, changeLanguage, type LanguagePreference } from '@/i18n';
 import { UpdaterService } from '@/services/updater';
 import type { UpdateState, UpdateProgress } from '@/types/updater';
 import { logger } from '@/utils/logger';
@@ -22,6 +18,11 @@ import { Modal } from '@/components/ui/Modal';
 import { setAnimatedBackgrounds, useAnimatedBackgrounds } from '@/hooks/useAnimatedBackgrounds';
 
 type SectionId = 'general' | 'game' | 'updates';
+type Preferences = { join_server: boolean; minimize_on_play: boolean; fullscreen: boolean };
+type Versions = { launcher: string; pack: string | null; minecraft: string | null; fabric: string | null; java: number | null };
+
+const RELEASES_URL = 'https://github.com/ValthorneMC/ValthorneClient/releases';
+const FOLDERS = ['screenshots', 'resourcepacks', 'shaderpacks', 'crash-reports'] as const;
 
 interface SettingsViewProps {
   addToast?: (message: string, type?: 'success' | 'error' | 'info', duration?: number) => void;
@@ -58,11 +59,16 @@ function Row({ label, hint, children }: { label: string; hint: string; children:
 const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates = false }) => {
   // Mirrors default_gc() in src-tauri/src/models.rs
   const recommendedGc = platform() === 'macos' ? 'ZGC' : 'G1';
-  const { t } = useTranslation('settings');
+  const { t, i18n } = useTranslation('settings');
   const { t: tCommon } = useTranslation('common');
   const { t: tUpdater } = useTranslation('updater');
   const animatedBackgrounds = useAnimatedBackgrounds();
-  const [language, setLanguage] = useState<LanguagePreference>(AUTO_LANGUAGE);
+  const language = i18n.resolvedLanguage;
+  const [preferences, setPreferences] = useState<Preferences>({ join_server: false, minimize_on_play: false, fullscreen: false });
+  const [versions, setVersions] = useState<Versions | null>(null);
+  const [recommendedRam, setRecommendedRam] = useState<number | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [repair, setRepair] = useState<{ percentage: number } | null>(null);
   const [section, setSection] = useState<SectionId>(scrollToUpdates ? 'updates' : 'general');
   const [maxRam, setMaxRam] = useState(4.0);
   const [systemRam, setSystemRam] = useState(8);
@@ -86,17 +92,53 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
   // Discord RPC state
   const [discordRpcEnabled, setDiscordRpcEnabled] = useState(false);
 
-  // Load the persisted language preference
-  useEffect(() => {
-    void loadLanguagePreference().then(setLanguage);
-  }, []);
-
   const handleLanguageChange = async (preference: LanguagePreference) => {
-    setLanguage(preference);
     try {
       await changeLanguage(preference);
     } catch (error) {
       void logger.error('Error saving language preference', error, 'SettingsView');
+    }
+  };
+
+  useEffect(() => {
+    void invoke<Preferences>('load_preferences')
+      .then(saved => { if (saved) setPreferences(saved); })
+      .catch(error => void logger.error('Error loading preferences', error, 'SettingsView'));
+    void invoke<Versions>('installed_versions')
+      .then(setVersions)
+      .catch(error => void logger.error('Error reading versions', error, 'SettingsView'));
+    void invoke<number | null>('get_recommended_ram')
+      .then(setRecommendedRam)
+      .catch(() => setRecommendedRam(null));
+  }, []);
+
+  const setPreference = async (change: Partial<Preferences>) => {
+    const next = { ...preferences, ...change };
+    setPreferences(next);
+    try {
+      await invoke('save_preferences', { preferences: next });
+    } catch (error) {
+      setPreferences(preferences);
+      void logger.error('Error saving preferences', error, 'SettingsView');
+    }
+  };
+
+  const openInstanceFolder = (folder: string) => invoke('open_instance_folder', { folder })
+    .catch(error => void logger.error(`Could not open ${folder}`, error, 'SettingsView'));
+
+  const handleRepair = async () => {
+    setRepair({ percentage: 0 });
+    const unlisten = listenScoped<{ percentage: number }>('asset-download-progress', event => setRepair({ percentage: event.payload.percentage }));
+    try {
+      const damaged = await invoke<number>('repair_instance');
+      addToast?.(damaged > 0 ? t('repair.fixed', { count: damaged }) : t('repair.clean'), 'success', 5000);
+    } catch (error) {
+      void logger.error('Repair failed', error, 'SettingsView');
+      const reason = ({ GAME_RUNNING: 'gameRunning', BUSY: 'busy', OFFLINE: 'offline' } as const)[String(error) as 'BUSY'] ?? 'failed';
+      addToast?.(t(`repair.${reason}`), 'error', 5000);
+    } finally {
+      unlisten();
+      setRepair(null);
     }
   };
 
@@ -382,9 +424,9 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
         <div key={section} className="mx-auto flex max-w-2xl flex-col gap-8 px-8 pb-12 pt-24 animate-fade-in">
           {section === 'general' && (
             <>
-                <Section title={t('language.title')} hint={t('language.description')}>
+                <Section title={t('language.title')}>
                   <div className="flex flex-wrap gap-2 p-3">
-                    {[{ code: AUTO_LANGUAGE, label: t('language.auto') }, ...SUPPORTED_LANGUAGES].map((option) => (
+                    {SUPPORTED_LANGUAGES.map((option) => (
                       <button
                         key={option.code}
                         type="button"
@@ -427,6 +469,26 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
           )}
           {section === 'game' && (
             <>
+                <Section title={t('launch.title')}>
+                  <Row label={t('launch.joinServer')} hint={t('launch.joinServerHint')}>
+                    <Switch label={t('launch.joinServer')} checked={preferences.join_server} onChange={(value) => void setPreference({ join_server: value })} />
+                  </Row>
+                  <Row label={t('launch.minimize')} hint={t('launch.minimizeHint')}>
+                    <Switch label={t('launch.minimize')} checked={preferences.minimize_on_play} onChange={(value) => void setPreference({ minimize_on_play: value })} />
+                  </Row>
+                </Section>
+
+                <Section title={t('window.title')}>
+                  <div className="flex items-center justify-between gap-6 px-4 py-3">
+                    <p className="text-sm">{t('window.fullscreen')}</p>
+                    <Switch label={t('window.fullscreen')} checked={preferences.fullscreen} onChange={(value) => void setPreference({ fullscreen: value })} />
+                  </div>
+                  <div className={cn('flex gap-3 px-4 py-3 transition-opacity', preferences.fullscreen && 'pointer-events-none opacity-40')} inert={preferences.fullscreen}>
+                    {sizeField(t('window.width'), windowWidth, setWindowWidth, 'windowWidth', 800, 7680)}
+                    {sizeField(t('window.height'), windowHeight, setWindowHeight, 'windowHeight', 600, 4320)}
+                  </div>
+                </Section>
+
                 <Section title={t('java.title')}>
                   <div className="px-4 py-3">
                     <div className="flex items-center justify-between text-sm">
@@ -454,54 +516,90 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
                         commitRam();
                       }}
                     />
-                  </div>
-                  <div className="px-4 py-3">
-                    <p className="text-sm">{t('jvm.garbageCollector')}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{t('jvm.gcHint')}</p>
-                    <div className="mt-3 grid grid-cols-3 gap-2">
-                      {['G1', 'ZGC', 'Parallel'].map((gc) => (
+                    {recommendedRam !== null && (
+                      // Lined up with the thumb's centre, which never reaches the very ends of the track
+                      <div className="relative mt-1 h-7 text-xs text-muted-foreground">
                         <button
-                          key={gc}
                           type="button"
-                          aria-pressed={garbageCollector === gc}
-                          onClick={() => {
-                            setGarbageCollector(gc);
-                            void saveAdvancedConfig({ garbageCollector: gc });
-                          }}
-                          className={choice(garbageCollector === gc, 'px-3 py-2 text-left')}
+                          onClick={() => { dragRam(recommendedRam); commitRam(); }}
+                          className="absolute flex -translate-x-1/2 flex-col items-center gap-0.5 whitespace-nowrap transition-colors hover:text-white"
+                          style={{ left: `calc(${((recommendedRam - 0.5) / (ramLimit - 0.5)) * 100}% + ${8 - ((recommendedRam - 0.5) / (ramLimit - 0.5)) * 16}px)` }}
                         >
-                          <span className="block font-semibold">{gc}</span>
-                          <span className="block text-xs text-muted-foreground">
-                            {gc === recommendedGc
-                              ? t('jvm.gcRecommended')
-                              : t(gc === 'G1' ? 'jvm.gcBalanced' : gc === 'ZGC' ? 'jvm.gcLowLatency' : 'jvm.gcHighPerformance')}
-                          </span>
+                          <span aria-hidden="true" className="h-1.5 w-px bg-current" />
+                          {t('java.recommended', { value: recommendedRam })}
                         </button>
-                      ))}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      aria-expanded={advancedOpen}
+                      onClick={() => setAdvancedOpen(!advancedOpen)}
+                      className="flex w-full items-center justify-between px-4 py-3 text-sm text-muted-foreground transition-colors hover:text-white"
+                    >
+                      {t('jvm.advanced')}
+                      <ChevronDown aria-hidden="true" className={cn('h-4 w-4 transition-transform', advancedOpen && 'rotate-180')} />
+                    </button>
+                    <div className={cn('grid transition-[grid-template-rows] duration-200', advancedOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
+                      <div className="min-h-0 overflow-hidden" inert={!advancedOpen}>
+                        <div className="px-4 pb-3">
+                          <p className="text-sm">{t('jvm.garbageCollector')}</p>
+                          <div className="mt-2 grid grid-cols-2 gap-2">
+                            {['G1', 'ZGC'].map((gc) => (
+                              <button
+                                key={gc}
+                                type="button"
+                                aria-pressed={garbageCollector === gc}
+                                onClick={() => {
+                                  setGarbageCollector(gc);
+                                  void saveAdvancedConfig({ garbageCollector: gc });
+                                }}
+                                className={choice(garbageCollector === gc, 'px-3 py-2 text-left')}
+                              >
+                                <span className="block font-semibold">{gc}</span>
+                                <span className="block text-xs text-muted-foreground">
+                                  {gc === recommendedGc ? t('jvm.gcRecommended') : t(gc === 'G1' ? 'jvm.gcBalanced' : 'jvm.gcLowLatency')}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                          <label className="mt-4 block">
+                            <span className="text-sm">{t('jvm.extraArgs')}</span>
+                            <textarea
+                              value={jvmArgs}
+                              onChange={(e) => setJvmArgs(e.target.value)}
+                              onBlur={() => void saveAdvancedConfig()}
+                              placeholder="-XX:+UseStringDeduplication"
+                              className={cn(field, 'mt-2 h-20 resize-none py-2 font-mono text-xs')}
+                            />
+                          </label>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                  <label className="block px-4 py-3">
-                    <span className="text-sm">{t('jvm.extraArgs')}</span>
-                    <textarea
-                      value={jvmArgs}
-                      onChange={(e) => setJvmArgs(e.target.value)}
-                      onBlur={() => void saveAdvancedConfig()}
-                      placeholder="-XX:+UseStringDeduplication"
-                      className={cn(field, 'mt-2 h-20 resize-none py-2 font-mono text-xs')}
-                    />
-                    <span className="mt-1 block text-xs text-muted-foreground">{t('jvm.extraArgsHint')}</span>
-                  </label>
                 </Section>
 
-                <Section title={t('window.title')}>
-                  <div className="flex gap-3 px-4 py-3">
-                    {sizeField(t('window.width'), windowWidth, setWindowWidth, 'windowWidth', 800, 7680)}
-                    {sizeField(t('window.height'), windowHeight, setWindowHeight, 'windowHeight', 600, 4320)}
+                <Section title={t('files.title')}>
+                  <div className="grid grid-cols-2 gap-2 p-3">
+                    {FOLDERS.map((folder) => (
+                      <Button key={folder} variant="outline" onClick={() => void openInstanceFolder(folder)}>
+                        <FolderOpen aria-hidden="true" className="h-4 w-4" />
+                        {t(`files.${folder}`)}
+                      </Button>
+                    ))}
                   </div>
+                  <Row label={t('repair.title')} hint={t('repair.hint')}>
+                    <Button variant="outline" onClick={() => void handleRepair()} disabled={repair !== null} className="shrink-0 tabular-nums">
+                      {repair ? <Spinner /> : <Wrench aria-hidden="true" className="h-4 w-4" />}
+                      {repair ? `${Math.round(repair.percentage)}%` : t('repair.action')}
+                    </Button>
+                  </Row>
                 </Section>
             </>
           )}
           {section === 'updates' && (
+            <>
                   <Section title={t('updates.title')}>
                     <div className="flex flex-wrap items-center gap-3 px-4 py-3">
                       {updateState?.available_version || updateState?.download_ready
@@ -537,6 +635,35 @@ const SettingsView: React.FC<SettingsViewProps> = ({ addToast, scrollToUpdates =
                       </div>
                     )}
                   </Section>
+
+                  {versions && (
+                    <Section title={t('versions.title')}>
+                      <dl className="divide-y text-sm">
+                        {([
+                          ['launcher', versions.launcher],
+                          ['pack', versions.pack],
+                          ['minecraft', versions.minecraft],
+                          ['fabric', versions.fabric],
+                          ['java', versions.java],
+                        ] as const).filter(([, value]) => value != null).map(([name, value]) => (
+                          <div key={name} className="flex justify-between px-4 py-2.5">
+                            <dt className="text-muted-foreground">{t(`versions.${name}`)}</dt>
+                            <dd className="select-text tabular-nums">{value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </Section>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => void openUrl(RELEASES_URL).catch(error => void logger.error('Could not open the releases page', error, 'SettingsView'))}
+                    className="-mt-4 flex items-center gap-1.5 self-start text-xs text-muted-foreground transition-colors hover:text-white"
+                  >
+                    {t('versions.releaseNotes')}
+                    <ExternalLink aria-hidden="true" className="h-3 w-3" />
+                  </button>
+            </>
           )}
         </div>
       </div>

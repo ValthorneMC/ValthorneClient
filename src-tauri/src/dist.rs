@@ -76,7 +76,7 @@ pub fn mods_store_dir(instance_dir: &Path) -> PathBuf {
     instance_dir.join("libraries").join("valthorne")
 }
 
-fn mod_blob_path(instance_dir: &Path, sha256: &str) -> PathBuf {
+pub(crate) fn mod_blob_path(instance_dir: &Path, sha256: &str) -> PathBuf {
     mods_store_dir(instance_dir).join(&sha256[..2]).join(format!("{sha256}.jar"))
 }
 
@@ -109,6 +109,11 @@ fn verify_envelope_with(bytes: &[u8], public_key: &str) -> Result<Manifest, Stri
         }
     }
     Ok(manifest)
+}
+
+/// The last verified manifest, without going to the network.
+pub async fn cached_manifest() -> Option<Manifest> {
+    verify_envelope(&tokio::fs::read(cache_path()).await.ok()?).ok()
 }
 
 /// Fetches the signed manifest; falls back to the last verified copy only when offline.
@@ -234,7 +239,7 @@ async fn write_verified(
     Ok(())
 }
 
-fn sha256_of_file(path: &Path) -> Option<String> {
+pub(crate) fn sha256_of_file(path: &Path) -> Option<String> {
     use std::io::Read;
     let mut file = std::fs::File::open(path).ok()?;
     let mut hasher = Sha256::new();

@@ -11,6 +11,7 @@ import { register } from "@tauri-apps/plugin-global-shortcut";
 import { Button } from "@/components/ui/button";
 import Loader from "@/components/Loader";
 import { Toaster } from "@/components/ui/Toaster";
+import CrashDialog from "@/components/CrashDialog";
 import { usePresence } from "@/hooks/usePresence";
 import { toastStore } from "@/utils/toast";
 import { addAppToast } from "@/utils/appToast";
@@ -1081,6 +1082,7 @@ function App() {
       )}
 
       <Toaster />
+      <CrashDialog />
 
       {/* Update Dialog */}
       {updateDialogState && (

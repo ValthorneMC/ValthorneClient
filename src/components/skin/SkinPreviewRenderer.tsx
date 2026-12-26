@@ -6,6 +6,7 @@
 // scene/animation/fit/controls *logic* ported into the hooks in `@/hooks/skin-rendering`
 // is unchanged, only the "glue" that wires it to the DOM/render loop differs.
 
+import { NameTag } from './NameTag';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -22,6 +23,7 @@ import {
   DirectionalLight,
   CircleGeometry,
   ShaderMaterial,
+  Vector3,
 } from 'three';
 import { startPreviewLoop } from '@/lib/skin-rendering/preview-loop';
 import type { Object3D } from 'three';
@@ -39,6 +41,9 @@ import type {
   SkinPreviewFitPadding,
   SkinPreviewFraming,
 } from '@/lib/skin-rendering/types';
+
+// Space between the top of the head and its name tag, in CSS pixels.
+const NAMETAG_GAP = 10;
 
 export interface SkinPreviewRendererProps {
   textureSrc: string;
@@ -170,8 +175,10 @@ export const SkinPreviewRenderer: React.FC<SkinPreviewRendererProps> = ({
 
   const radialSpotlightShader = useMemo(() => createRadialSpotlightShader(), []);
 
-  const baseTransformRef = useRef({ position: modelGroupPosition, scale: modelGroupScale, offset: modelOffset });
-  baseTransformRef.current = { position: modelGroupPosition, scale: modelGroupScale, offset: modelOffset };
+  const nametagRef = useRef<HTMLDivElement>(null);
+  const headHeight = modelSize[1] / 2;
+  const baseTransformRef = useRef({ position: modelGroupPosition, scale: modelGroupScale, offset: modelOffset, headHeight });
+  baseTransformRef.current = { position: modelGroupPosition, scale: modelGroupScale, offset: modelOffset, headHeight };
 
   useEffect(() => {
     // Right after the keyed remount the state still holds the outgoing idle canvas.
@@ -213,12 +220,13 @@ export const SkinPreviewRenderer: React.FC<SkinPreviewRendererProps> = ({
     scene3.add(spotlightMesh);
     spotlightMeshRef.current = spotlightMesh;
 
+    const headTop = new Vector3();
     const stopLoop = startPreviewLoop(delta => {
       updateAnimation(delta);
 
       const impulse = impulseRef.current;
 
-      const { position, scale, offset } = baseTransformRef.current;
+      const { position, scale, offset, headHeight } = baseTransformRef.current;
       outerGroup.rotation.set(0, modelRotationRef.current, impulse.clickImpulseRotationZ);
       outerGroup.position.set(position[0] + impulse.clickImpulseOffsetX, position[1], position[2]);
       outerGroup.scale.set(scale[0] * impulse.clickImpulseScaleX, scale[1] * impulse.clickImpulseScaleY, scale[2]);
@@ -251,6 +259,15 @@ export const SkinPreviewRenderer: React.FC<SkinPreviewRendererProps> = ({
         damageFlash.current(impulse.damageFlashIntensity);
 
         rendererRef.current.render(scene3, cameraRef.current);
+
+        const tag = nametagRef.current;
+        if (tag) {
+          headTop.set(position[0], position[1] + headHeight * outerGroup.scale.y, position[2]).project(cameraRef.current);
+          const x = ((headTop.x + 1) / 2) * width + area.left - box.left;
+          const y = ((1 - headTop.y) / 2) * height + area.top - box.top;
+          tag.style.transform = `translate(${Math.round(x)}px, ${Math.round(y) - NAMETAG_GAP}px) translate(-50%, -100%)`;
+          tag.style.visibility = 'visible';
+        }
       }
     }, () => performance.now() < interactionUntil.current);
 
@@ -372,13 +389,7 @@ export const SkinPreviewRenderer: React.FC<SkinPreviewRendererProps> = ({
         </div>
       )}
 
-      {nametag && (
-        <div className="absolute left-1/2 top-[18%] -translate-x-1/2 pointer-events-none z-10">
-          <div className="font-minecraft rounded-md px-3 py-1 text-sm text-white/90" style={{ background: 'rgba(0,0,0,0.35)', boxShadow: 'inset -0.5px -0.5px 0 rgba(0,0,0,0.25), inset 0.5px 0.5px 0 rgba(255,255,255,0.05)' }}>
-            {nametag}
-          </div>
-        </div>
-      )}
+      {nametag && <NameTag ref={nametagRef} name={nametag} visible={isPreviewVisible && !error} />}
 
       {showDragHint && (
         <div className="absolute inset-x-0 bottom-[14%] flex items-center justify-center pointer-events-none z-10">

@@ -20,6 +20,7 @@ mod launcher;
 mod java_install;
 mod launch_cancel;
 mod launch_preparation;
+mod maintenance;
 mod utils;
 mod sessions_api;
 mod instances;
@@ -100,9 +101,62 @@ async fn prepare_and_launch_minecraft(
 ) -> Result<String, String> {
     if let Ok(mut downloading) = state.lock() { *downloading = true; }
     let result = cancel.run(launch_id, async {
+        let _instance = INSTANCE_LOCK.lock().await;
         let prepared = crate::commands::prepare_instance_assets(instance_id.clone(), minecraft_version.clone(), app_handle.clone()).await?;
         launch_minecraft_with_auth(&app_handle, &instance_id, &minecraft_version, &java_path, &access_token, min_ram_gb, max_ram_gb, Some(prepared)).await
     }).await;
+    if let Ok(mut downloading) = state.lock() { *downloading = false; }
+    result
+}
+
+static INSTANCE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Verifies every installed file, downloads again what is wrong and clears old versions.
+/// Returns how many files were damaged.
+#[tauri::command]
+async fn repair_instance(
+    app_handle: tauri::AppHandle,
+    state: tauri::State<'_, Arc<Mutex<bool>>>,
+    processes: tauri::State<'_, Arc<Mutex<HashMap<String, u32>>>>,
+) -> Result<u64, String> {
+    if processes.lock().is_ok_and(|running| !running.is_empty()) {
+        return Err("GAME_RUNNING".to_string());
+    }
+    let _instance = INSTANCE_LOCK.try_lock().map_err(|_| "BUSY".to_string())?;
+    // Repairing deletes files, so make sure they can be downloaded again first
+    crate::http_client::HTTP_CLIENT
+        .head("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")
+        .send()
+        .await
+        .and_then(|response| response.error_for_status())
+        .map_err(|_| "OFFLINE".to_string())?;
+
+    if let Ok(mut downloading) = state.lock() { *downloading = true; }
+    let result = async {
+        let manifest = crate::dist::fetch_manifest().await?;
+        let instance_dir = crate::launcher::get_instance_directory("valthorne");
+        let minecraft = manifest.minecraft_version.clone();
+        let damaged = {
+            let dir = instance_dir.clone();
+            tokio::task::spawn_blocking(move || maintenance::purge_damaged(&dir, &manifest))
+                .await
+                .map_err(|e| e.to_string())?
+        };
+
+        let java = crate::java_install::required_java_version(&instance_dir, &minecraft).await.to_string();
+        let executable = crate::utils::java_executable_for_version(&java);
+        let mut probe = Command::new(&executable);
+        #[cfg(target_os = "windows")]
+        probe.creation_flags(0x08000000); // no console window
+        let works = probe.arg("-version").output().is_ok_and(|output| output.status.success());
+        if !works {
+            let _ = std::fs::remove_dir_all(crate::utils::java_runtime_dir(&java));
+            crate::java_install::install(&java, Arc::new(|_, _| {})).await?;
+        }
+
+        crate::commands::prepare_instance_assets("valthorne".to_string(), minecraft, app_handle.clone()).await?;
+        Ok(damaged)
+    }.await;
     if let Ok(mut downloading) = state.lock() { *downloading = false; }
     result
 }
@@ -191,6 +245,16 @@ async fn launch_minecraft_with_auth(
     mc_args.push("--height".to_string());
     mc_args.push(window_height.to_string());
 
+    let preferences = crate::commands::load_preferences().await.unwrap_or_default();
+    if preferences.join_server {
+        mc_args.push("--quickPlayMultiplayer".to_string());
+        mc_args.push(format!("{}:{}", server_status::HOST, server_status::PORT));
+    }
+    // With an options.txt the setting is already in it; this covers the very first start
+    if preferences.fullscreen && !instance_dir.join("options.txt").exists() {
+        mc_args.push("--fullscreen".to_string());
+    }
+
     let main_class = crate::launcher::select_main_class(&instance_dir);
     
     log::info!("Launching instance {} with main class: {}", instance_id, main_class);
@@ -212,6 +276,7 @@ async fn launch_minecraft_with_auth(
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
     
+    let started = std::time::SystemTime::now();
     let mut child = command.spawn()
         .map_err(|e| format!("Failed to start Minecraft: {}", e))?;
     
@@ -224,63 +289,105 @@ async fn launch_minecraft_with_auth(
     } else {
         log::warn!("Failed to get processes state");
     }
-    
+
+    // The last lines the game printed, to show if it dies
+    let tail: Arc<Mutex<std::collections::VecDeque<String>>> = Default::default();
     if let Some(stdout) = child.stdout.take() {
-        use std::io::{BufRead, BufReader};
-        std::thread::spawn(move || {
-            let reader = BufReader::new(stdout);
-            for line in reader.lines().flatten() {
-                log::info!("[MC] {}", line);
-            }
-        });
+        follow_output(stdout, false, tail.clone(), access_token.to_string());
     }
-    
-    // Capturar stderr
     if let Some(stderr) = child.stderr.take() {
-        use std::io::{BufRead, BufReader};
-        std::thread::spawn(move || {
-            let reader = BufReader::new(stderr);
-            for line in reader.lines().flatten() {
-                log::error!("[MC] {}", line);
-            }
-        });
+        follow_output(stderr, true, tail.clone(), access_token.to_string());
     }
 
     let app = app_handle.clone();
+    let secret = access_token.to_string();
     let instance_id_owned = instance_id.to_string();
     let processes_state = if let Some(state) = app_handle.try_state::<Arc<Mutex<HashMap<String, u32>>>>() {
         state.inner().clone()
     } else {
         return Err("Failed to get processes state".to_string());
     };
+
+    let window = preferences.minimize_on_play.then(|| app_handle.get_webview_window("main")).flatten();
+    if let Some(window) = &window {
+        let _ = window.minimize();
+    }
+
     std::thread::spawn(move || {
-        match child.wait() {
+        let status = child.wait();
+        if let Ok(mut processes) = processes_state.lock() {
+            processes.remove(&instance_id_owned);
+        }
+        if let Some(window) = window {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+        let payload = match status {
             Ok(status) => {
                 log::info!("Minecraft exited for instance {} with status: {:?}", instance_id_owned, status.code());
-                if let Ok(mut processes) = processes_state.lock() {
-                    processes.remove(&instance_id_owned);
+                let failed = !status.success();
+                if failed {
+                    // Let the readers drain what the process left in the pipes
+                    std::thread::sleep(std::time::Duration::from_millis(300));
                 }
-                let _ = app.emit("minecraft_exited", serde_json::json!({ 
+                let report = failed.then(|| maintenance::crash_report_since(&instance_dir, started)).flatten();
+                // What "Copy" puts on the clipboard: the report, or the game's last lines
+                let details = failed.then(|| {
+                    report.as_ref()
+                        .and_then(|path| std::fs::read_to_string(path).ok())
+                        .map(|text| redact(text, &secret))
+                        .unwrap_or_else(|| tail.lock().map(|t| Vec::from_iter(t.iter().cloned()).join("\n")).unwrap_or_default())
+                });
+                serde_json::json!({
                     "instance_id": instance_id_owned,
                     "status": "exited",
-                    "code": status.code()
-                }));
+                    "code": status.code(),
+                    "failed": failed,
+                    "report": report,
+                    "details": details,
+                })
             }
             Err(e) => {
                 log::error!("Error waiting for Minecraft process {}: {}", instance_id_owned, e);
-                if let Ok(mut processes) = processes_state.lock() {
-                    processes.remove(&instance_id_owned);
-                }
-                let _ = app.emit("minecraft_exited", serde_json::json!({ 
-                    "instance_id": instance_id_owned,
-                    "status": "error",
-                    "error": e.to_string()
-                }));
+                serde_json::json!({ "instance_id": instance_id_owned, "status": "error", "error": e.to_string() })
             }
-        }
+        };
+        let _ = app.emit("minecraft_exited", payload);
     });
 
     Ok("Minecraft launched".to_string())
+}
+
+const OUTPUT_TAIL_LINES: usize = 200;
+
+/// Logs the game's output and remembers its end, with the session token blanked out.
+fn follow_output(
+    pipe: impl std::io::Read + Send + 'static,
+    is_error: bool,
+    tail: Arc<Mutex<std::collections::VecDeque<String>>>,
+    access_token: String,
+) {
+    use std::io::BufRead;
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(pipe).lines().map_while(Result::ok) {
+            let line = redact(line, &access_token);
+            if is_error {
+                log::error!("[MC] {}", line);
+            } else {
+                log::info!("[MC] {}", line);
+            }
+            if let Ok(mut tail) = tail.lock() {
+                if tail.len() == OUTPUT_TAIL_LINES {
+                    tail.pop_front();
+                }
+                tail.push_back(line);
+            }
+        }
+    });
+}
+
+fn redact(line: String, secret: &str) -> String {
+    if secret.len() < 8 { line } else { line.replace(secret, "<token>") }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -317,6 +424,7 @@ pub fn run() {
                 .build()
         })
         .plugin(tauri_plugin_updater::Builder::default().build())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_sql::Builder::default().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -359,6 +467,14 @@ pub fn run() {
             launch_minecraft_with_java,
             prepare_and_launch_minecraft,
             cancel_launch,
+            repair_instance,
+            maintenance::open_instance_folder,
+            maintenance::installed_versions,
+            maintenance::open_crash_report,
+            maintenance::get_minecraft_font,
+            get_recommended_ram,
+            load_preferences,
+            save_preferences,
             get_required_java_version_command,
             check_java_version,
             download_java,
@@ -421,4 +537,14 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running valthorne client");
+}
+
+#[cfg(test)]
+mod output_tests {
+    #[test]
+    fn the_session_token_never_leaves_in_the_game_output() {
+        let line = "--accessToken abcdefgh123456 --uuid 1".to_string();
+        assert_eq!(super::redact(line, "abcdefgh123456"), "--accessToken <token> --uuid 1");
+        assert_eq!(super::redact("short 0".to_string(), "0"), "short 0");
+    }
 }
