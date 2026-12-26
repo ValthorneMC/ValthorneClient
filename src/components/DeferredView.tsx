@@ -23,9 +23,9 @@ export function deferredView<P extends object>(load: () => Promise<{ default: Co
     };
     return (
       <ViewBoundary key={attempt} fallback={
-        <div className="h-full flex flex-col items-center justify-center gap-4 text-white" role="alert">
+        <div className="h-full flex flex-col items-center justify-center gap-4 " role="alert">
           <p>{t('viewLoadFailed')}</p>
-          <button type="button" className="rounded-lg bg-white/10 px-4 py-2 hover:bg-white/20" onClick={retry}>{t('retry')}</button>
+          <button type="button" className="rounded-lg bg-secondary px-4 py-2 text-sm font-semibold" onClick={retry}>{t('retry')}</button>
         </div>
       }>
         <Suspense fallback={<ViewSkeleton layout={layout} />}><View {...props} /></Suspense>

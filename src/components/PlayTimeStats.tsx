@@ -49,9 +49,9 @@ const PlayTimeStats: React.FC<{ instanceId: string }> = ({ instanceId }) => {
   const hours = Math.floor(totalHours);
 
   return (
-    <div className="text-white/30 text-xs font-light opacity-50 transition-opacity hover:opacity-70">
+    <span>
       {t('hoursPlayed', { count: hours })}
-    </div>
+    </span>
   );
 };
 

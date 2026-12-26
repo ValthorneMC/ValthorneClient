@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ImageUp, Info, Pencil, Plus, Save, UploadCloud, X } from 'lucide-react';
+import { ImageUp, Info, Pencil, Plus, Save, Trash2, Upload, X } from 'lucide-react';
 import { SkinPreviewRenderer } from './SkinPreviewRenderer';
 import { SkinThumbnail } from './SkinThumbnail';
 import { VirtualSkinGrid } from './VirtualSkinGrid';
@@ -13,7 +13,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { useDropzone } from 'react-dropzone';
 import { logger } from '@/utils/logger';
 import { translateBackendError } from '@/i18n';
-import AppBackground from '@/components/AppBackground';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/Spinner';
+import { cn } from '@/lib/utils';
+import { usePresence } from '@/hooks/usePresence';
 
 interface SkinManagerProps {
   currentUser: any;
@@ -74,6 +77,9 @@ const CapeSprite: React.FC<{ url: string; alt: string }> = ({ url, alt }) => (
 );
 
 
+const card = 'group relative aspect-[31/40] w-full overflow-hidden rounded-xl border-2 bg-card transition-colors';
+const selected = 'border-primary';
+
 const refreshAvatars = () => {
   const timestamp = Date.now();
 
@@ -113,6 +119,7 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
   const [isUpdatingCape, setIsUpdatingCape] = useState(false);
 
   const [showEditModal, setShowEditModal] = useState(false);
+  const editModal = usePresence(showEditModal);
   const [pendingVariant, setPendingVariant] = useState<SkinModel>('classic');
   const [pendingCapeId, setPendingCapeId] = useState<string>('none');
   const [pendingTextureFile, setPendingTextureFile] = useState<File | null>(null);
@@ -454,7 +461,6 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
     setSkins([...allSkins]);
 
     refreshAvatars();
-    addToast?.(t('toast.applied'), 'success');
     setIsUploading(true);
 
     const timeSinceLastUpload = Date.now() - lastUploadTimeRef.current;
@@ -825,12 +831,10 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
       : '';
 
   return (
-    <div ref={setPageElement} className="h-full w-full relative overflow-hidden">
-      <AppBackground />
-
-      <div className="relative z-20 h-full min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,2.5fr)] gap-8 p-6 overflow-hidden">
+    <div ref={setPageElement} className="h-full w-full relative overflow-hidden animate-fade-in">
+      <div className="h-full min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,2.5fr)] gap-8 p-6 overflow-hidden">
         <div className="flex flex-col min-h-0 overflow-hidden">
-          <h1 className="font-heading text-4xl font-black tracking-wide text-white drop-shadow-lg mb-4">
+          <h1 className="font-heading mb-4 text-2xl font-extrabold">
             {t('title')}
           </h1>
 
@@ -848,34 +852,31 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
               subtitle={
                 activeSkin ? (
                   activeSkin.isExternal ? (
-                    <button
+                    <Button
+                      variant="primary"
                       onClick={handleImportExternalSkin}
                       disabled={isImportingExternal}
-                      className="pointer-events-auto flex items-center gap-2 rounded-lg border border-[#d4af37]/40 bg-black/50 hover:bg-black/70 px-4 py-2 text-sm font-semibold text-white backdrop-blur-sm transition-colors disabled:opacity-50"
+                      className="pointer-events-auto"
                     >
-                      {isImportingExternal ? (
-                        <div className="w-4 h-4 animate-spin rounded-full border-t-2 border-b-2 border-[#d4af37]" />
-                      ) : (
-                        <Save className="w-4 h-4" />
-                      )}
+                      {isImportingExternal ? <Spinner /> : <Save className="h-4 w-4" />}
                       {t('saveToYourSkins')}
-                    </button>
+                    </Button>
                   ) : (
-                    <button
+                    <Button
                       onClick={() => handleOpenEditModal(activeSkin, hasActiveCape ? activeCape?.id ?? null : null)}
-                      className="pointer-events-auto flex items-center gap-2 rounded-lg border border-white/15 bg-black/50 hover:bg-black/70 px-4 py-2 text-sm font-semibold text-white backdrop-blur-sm transition-colors"
+                      className="pointer-events-auto"
                     >
-                      <Pencil className="w-4 h-4" />
+                      <Pencil className="h-4 w-4" />
                       {t('editSkin')}
-                    </button>
+                    </Button>
                   )
                 ) : undefined
               }
             />}
 
             {isUploading && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-                <div className="animate-spin rounded-full h-10 w-10 border-t-4 border-b-4 border-[#d4af37]" />
+              <div className="absolute inset-0 flex items-center justify-center bg-black/70">
+                <Spinner className="h-6 w-6" />
               </div>
             )}
           </div>
@@ -885,26 +886,26 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
         <div
           {...getRootProps()}
           data-skin-scroll
-          className="overflow-y-auto min-h-0 custom-scrollbar pr-2 pt-1"
+          className="overflow-y-auto min-h-0 pt-1"
         >
           <input {...getInputProps()} />
 
           {isDragActive && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-              <div className="glass-card px-12 py-8 rounded-2xl border-2 border-dashed border-[#d4af37] bg-gradient-to-br from-[#d4af37]/10 to-[#7c4dbd]/10">
-                <UploadCloud className="mx-auto h-16 w-16 text-[#d4af37] mb-4" strokeWidth={1.5} />
-                <p className="text-2xl font-bold text-white">{t('dropHere')}</p>
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90">
+              <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-primary px-12 py-8">
+                <Upload className="h-8 w-8 text-primary" />
+                <p className="font-semibold">{t('dropHere')}</p>
               </div>
             </div>
           )}
 
           {/* Skins section */}
           <section>
-            <h2 className="text-xl font-semibold text-white mb-3">{t('yourSkins')}</h2>
+            <h2 className="font-heading mb-3 text-base font-bold">{t('yourSkins')}</h2>
 
             {isLoadingInitial ? (
-              <div className="h-40 flex items-center justify-center">
-                <div className="animate-spin rounded-full h-16 w-16 border-t-4 border-b-4 border-[#d4af37]" />
+              <div className="flex h-40 items-center justify-center">
+                <Spinner className="h-6 w-6" />
               </div>
             ) : (
               <VirtualSkinGrid>
@@ -923,22 +924,16 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
                       input.click();
                     }
                   }}
-                  className="group aspect-[31/40] w-full rounded-[20px] transition-all duration-300 ease-out focus-visible:outline-2 focus-visible:outline-[#d4af37] disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex aspect-[31/40] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-input px-3 text-center transition-colors hover:bg-muted disabled:opacity-50"
                 >
-                  <span className="w-full h-full rounded-[20px] overflow-hidden bg-black/40 backdrop-blur-sm flex flex-col items-center justify-center gap-2 border-2 border-dashed border-white/15 group-hover:border-[#d4af37]/60 transition-colors duration-300">
-                    <span className="w-12 h-12 rounded-full bg-gradient-to-br from-[#d4af37]/15 to-[#7c4dbd]/15 flex items-center justify-center group-hover:from-[#d4af37]/25 group-hover:to-[#7c4dbd]/25 transition-colors">
-                      <Plus className="w-6 h-6 text-[#d4af37]" />
-                    </span>
-                    <span className="block text-center px-3">
-                      <span className="block text-white text-xs font-semibold">{t('addSkin')}</span>
-                      <span className="block text-white/40 text-[10px] mt-0.5">{t('addSkinHint')}</span>
-                    </span>
-                  </span>
+                  <Plus className="h-5 w-5 text-muted-foreground" />
+                  <span className="text-xs font-semibold">{t('addSkin')}</span>
+                  <span className="text-[10px] text-muted-foreground">{t('addSkinHint')}</span>
                 </button>
 
                 {externalActiveSkin && (
                   <div
-                    className="group relative aspect-[31/40] w-full rounded-[20px] overflow-hidden transition-all duration-300 ease-out valthorne-selected-ring"
+                    className={cn(card, selected)}
                   >
                     <SkinThumbnail src={externalActiveSkin.url} slim={externalActiveSkin.variant === 'slim'} label={externalActiveSkin.name} />
                     <button
@@ -946,14 +941,14 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
                       aria-label={t('importSkin', { name: externalActiveSkin.name })}
                       disabled={isImportingExternal}
                       onClick={handleImportExternalSkin}
-                      className="absolute inset-0 z-10 rounded-[20px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#d4af37]"
+                      className="absolute inset-0 z-10 rounded-xl"
                     />
 
-                    <div className="pointer-events-none absolute top-2 left-2 z-20 rounded-full bg-[#d4af37] px-2 py-0.5 text-[10px] font-bold text-black shadow-lg">
+                    <div className="pointer-events-none absolute left-2 top-2 z-20 rounded bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-primary-foreground">
                       {t('current')}
                     </div>
 
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-1 bg-gradient-to-t from-black/90 to-transparent px-2 pb-2 pt-6 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-1 bg-black/90 px-2 py-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                       <p className="text-white text-[11px] font-medium text-center leading-tight">
                         {isImportingExternal ? t('importing') : t('notInLibrary')}
                       </p>
@@ -968,9 +963,7 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
                   return (
                     <div
                       key={skin.id}
-                      className={`group relative aspect-[31/40] w-full rounded-[20px] overflow-hidden transition-all duration-300 ease-out ${
-                        isUploading ? 'pointer-events-none opacity-50' : ''
-                      } ${isSelected ? 'valthorne-selected-ring' : 'ring-1 ring-white/10 hover:ring-white/25'}`}
+                      className={cn(card, isSelected ? selected : 'hover:border-[#3a3a3a]', isUploading && 'pointer-events-none opacity-50')}
                     >
                       <SkinThumbnail src={skinUrl} slim={skin.variant === 'slim'} label={skin.name} />
                       <button
@@ -979,7 +972,7 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
                         aria-pressed={isSelected}
                         disabled={isUploading}
                         onClick={() => handleSelectSkin(skin)}
-                        className="absolute inset-0 z-10 rounded-[20px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#d4af37]"
+                        className="absolute inset-0 z-10 rounded-xl"
                       />
 
                       {!isSelected && (
@@ -988,14 +981,14 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
                           aria-label={t('deleteSkin', { name: skin.name })}
                           disabled={isUploading}
                           onClick={(e) => handleDeleteSkin(skin.id, e)}
-                          className="absolute top-2 right-2 z-20 w-7 h-7 rounded-full bg-red-500/90 hover:bg-red-600 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity shadow-lg"
+                          className="absolute right-2 top-2 z-20 flex h-7 w-7 items-center justify-center rounded-md bg-secondary text-muted-foreground opacity-0 transition hover:bg-destructive hover:text-white group-focus-within:opacity-100 group-hover:opacity-100"
                         >
-                          <X className="w-3.5 h-3.5" />
+                          <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       )}
 
-                      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-2 pb-2 pt-6 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
-                        <p className="text-white text-[11px] font-medium truncate">{skin.name}</p>
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 px-2 py-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                        <p className="truncate text-center text-[11px] font-medium">{skin.name}</p>
                       </div>
                     </div>
                   );
@@ -1006,22 +999,18 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
         </div>
       </div>
 
-      {showEditModal && activeSkin && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-[38rem] max-h-[calc(100%-3rem)] flex flex-col rounded-2xl bg-[#161019] border border-white/10 shadow-2xl">
-            <div className="flex items-center justify-between gap-4 p-6 border-b border-white/10">
-              <h2 className="text-lg font-extrabold text-white">{t('editingSkin')}</h2>
-              <button
-                onClick={handleCloseEditModal}
-                title={tCommon('close')}
-                className="w-9 h-9 shrink-0 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      {editModal.mounted && activeSkin && (
+        <div data-closing={editModal.closing || undefined} className="overlay-motion fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+          <div role="dialog" aria-modal="true" className="flex max-h-[calc(100%-3rem)] w-full max-w-[38rem] flex-col rounded-xl border bg-card">
+            <div className="flex items-center justify-between gap-4 border-b px-5 py-4">
+              <h2 className="font-heading text-lg font-bold">{t('editingSkin')}</h2>
+              <Button variant="ghost" size="icon" onClick={handleCloseEditModal} aria-label={tCommon('close')}>
+                <X className="h-4 w-4" />
+              </Button>
             </div>
 
-            <div className="min-h-0 overflow-y-auto custom-scrollbar p-6">
-              <div className="flex flex-col md:flex-row gap-6">
+            <div className="min-h-0 overflow-y-auto p-5">
+              <div className="flex flex-col gap-6 md:flex-row">
                 {/* Preview */}
                 <div className="w-full md:w-[16rem] h-[20rem] md:h-[25rem] min-w-0 md:min-w-[16rem] shrink-0 md:self-center">
                   <SkinPreviewRenderer
@@ -1031,15 +1020,15 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
                     variant={pendingVariant === 'slim' ? 'SLIM' : 'CLASSIC'}
                     framing="modal"
                     showDragHint
-                    className="w-full h-full rounded-xl overflow-hidden bg-black/30"
+                    className="h-full w-full overflow-hidden rounded-lg bg-black"
                   />
                 </div>
 
                 {/* Controles */}
                 <div className="flex min-w-0 flex-1 flex-col gap-4">
                   <div>
-                    <h3 className="text-base font-semibold text-white mb-2">{t('texture')}</h3>
-                    <label className="inline-flex items-center gap-2 rounded-lg bg-white/10 hover:bg-white/15 px-3 py-1.5 text-sm font-medium text-white transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[#d4af37]">
+                    <h3 className="mb-2 text-sm font-semibold">{t('texture')}</h3>
+                    <label className="inline-flex h-9 items-center gap-2 rounded-lg bg-secondary px-4 text-sm font-semibold transition-colors hover:bg-[#232323] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary">
                       <ImageUp className="w-4 h-4" />
                       {t('replaceTexture')}
                       <input type="file" accept="image/png" className="sr-only" onChange={handleEditFileChange} />
@@ -1047,24 +1036,17 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
                   </div>
 
                   <div>
-                    <h3 className="text-base font-semibold text-white mb-2">{t('armType')}</h3>
-                    <div className="flex flex-col gap-1">
+                    <h3 className="mb-2 text-sm font-semibold">{t('armType')}</h3>
+                    <div className="flex gap-2">
                       {(['classic', 'slim'] as SkinModel[]).map((variant) => (
                         <button
                           key={variant}
                           type="button"
+                          aria-pressed={pendingVariant === variant}
                           onClick={() => setPendingVariant(variant)}
-                          className={`flex w-fit items-center gap-2 rounded-xl px-2 py-2 text-sm font-medium transition-colors ${
-                            pendingVariant === variant ? 'bg-white/10 text-white' : 'text-white/70 hover:bg-white/5'
-                          }`}
+                          className={cn('flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors', pendingVariant === variant ? 'bg-secondary' : 'text-muted-foreground hover:bg-muted')}
                         >
-                          <span
-                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
-                              pendingVariant === variant ? 'border-[#d4af37]' : 'border-white/30'
-                            }`}
-                          >
-                            {pendingVariant === variant && <span className="h-2.5 w-2.5 rounded-full bg-[#d4af37]" />}
-                          </span>
+                          <span className={cn('h-4 w-4 rounded-full', pendingVariant === variant ? 'border-[5px] border-primary' : 'border-2 border-[#444]')} />
                           {variant === 'classic' ? 'Wide' : 'Slim'}
                         </button>
                       ))}
@@ -1072,17 +1054,17 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
                   </div>
 
                   <div>
-                    <h3 className="text-base font-semibold text-white mb-2">{t('cape')}</h3>
+                    <h3 className="mb-2 text-sm font-semibold">{t('cape')}</h3>
 
                     {isLoadingCapes ? (
-                      <div className="flex items-center gap-2 text-xs text-white/40 py-2">
-                        <div className="animate-spin rounded-full h-3.5 w-3.5 border-t-2 border-b-2 border-[#d4af37]" />
+                      <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground">
+                        <Spinner className="h-3.5 w-3.5" />
                         {t('loadingCapes')}
                       </div>
                     ) : capes.length === 0 ? (
-                      <div className="flex items-start gap-2 rounded-lg bg-white/5 px-3 py-2.5">
-                        <Info className="w-4 h-4 shrink-0 text-white/40 mt-0.5" />
-                        <p className="text-xs leading-snug text-white/50">
+                      <div className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2.5">
+                        <Info className="w-4 h-4 shrink-0 mt-0.5 text-muted-foreground" />
+                        <p className="text-xs leading-snug text-muted-foreground">
                           {t('noCapesHint')}
                         </p>
                       </div>
@@ -1091,22 +1073,18 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
                         <button
                           onClick={() => setPendingCapeId('none')}
                           title={t('noCape')}
-                          style={{ width: CAPE_SPRITE_WIDTH, height: CAPE_SPRITE_HEIGHT }}
-                          className={`shrink-0 rounded-md flex items-center justify-center bg-black/50 transition-all ${
-                            pendingCapeId === 'none' ? 'valthorne-selected-ring' : 'ring-1 ring-white/10 hover:ring-white/25'
-                          }`}
+                          style={{ width: CAPE_SPRITE_WIDTH + 4, height: CAPE_SPRITE_HEIGHT + 4 }}
+                          className={cn('flex shrink-0 items-center justify-center rounded-lg border-2 bg-black', pendingCapeId === 'none' ? 'border-primary' : 'border-border hover:border-[#3a3a3a]')}
                         >
-                          <X className="w-4 h-4 text-white/50" />
+                          <X className="h-4 w-4 text-muted-foreground" />
                         </button>
                         {capes.map((cape) => (
                           <button
                             key={cape.id}
                             onClick={() => setPendingCapeId(cape.id)}
                             title={cape.alias}
-                            style={{ width: CAPE_SPRITE_WIDTH, height: CAPE_SPRITE_HEIGHT }}
-                            className={`shrink-0 overflow-hidden rounded-md bg-black/50 transition-all ${
-                              pendingCapeId === cape.id ? 'valthorne-selected-ring' : 'ring-1 ring-white/10 hover:ring-white/25'
-                            }`}
+                            style={{ width: CAPE_SPRITE_WIDTH + 4, height: CAPE_SPRITE_HEIGHT + 4 }}
+                            className={cn('shrink-0 overflow-hidden rounded-lg border-2 bg-black', pendingCapeId === cape.id ? 'border-primary' : 'border-border hover:border-[#3a3a3a]')}
                           >
                             <CapeSprite url={cape.url} alt={cape.alias} />
                           </button>
@@ -1118,22 +1096,15 @@ export const SkinManager: React.FC<SkinManagerProps> = ({ currentUser, addToast 
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 p-4">
-              <button
-                onClick={handleCloseEditModal}
-                disabled={isSavingEdits}
-                className="rounded-lg border border-white/15 px-4 py-2 text-sm font-medium text-white/80 hover:bg-white/5 transition-colors disabled:opacity-50"
-              >
+            <div className="flex items-center justify-end gap-2 border-t px-5 py-4">
+              <Button variant="outline" onClick={handleCloseEditModal} disabled={isSavingEdits}>
+                <X className="h-4 w-4" />
                 {tCommon('cancel')}
-              </button>
-              <button
-                onClick={handleSaveSkinEdits}
-                disabled={isSavingEdits}
-                className="flex items-center gap-2 rounded-lg bg-[#d4af37] hover:bg-[#c19f2e] px-4 py-2 text-sm font-semibold text-black transition-colors disabled:opacity-50 disabled:pointer-events-none"
-              >
-                {isSavingEdits && <div className="animate-spin rounded-full h-4 w-4 border-t-2 border-b-2 border-black" />}
+              </Button>
+              <Button variant="primary" onClick={handleSaveSkinEdits} disabled={isSavingEdits}>
+                {isSavingEdits ? <Spinner /> : <Save className="h-4 w-4" />}
                 {t('saveSkin')}
-              </button>
+              </Button>
             </div>
           </div>
         </div>

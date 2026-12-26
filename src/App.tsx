@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef, useSyncExternalStore } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { ComponentProps, Dispatch, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
-import { CircleCheck, RefreshCw, TriangleAlert } from "lucide-react";
+import { Download, RotateCw, TriangleAlert, X } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -9,15 +9,14 @@ import { listenScoped } from "@/utils/listenScoped";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { register } from "@tauri-apps/plugin-global-shortcut";
 import { Button } from "@/components/ui/button";
-import { BorderBeam } from "border-beam";
 import Loader from "@/components/Loader";
-import { Toaster, toast } from "vibe-toast";
+import { Toaster } from "@/components/ui/Toaster";
+import { usePresence } from "@/hooks/usePresence";
+import { toastStore } from "@/utils/toast";
 import { addAppToast } from "@/utils/appToast";
 import Sidebar from "@/components/Sidebar";
 import UserProfile from "@/components/UserProfile";
 import { deferredView } from "@/components/DeferredView";
-
-import HomeScreen from "@/components/HomeScreen";
 
 import { sendNotificationSafe, initializeNotificationPermissions } from "@/utils/notifications";
 import { showIndeterminateProgressBar, hideProgressBar } from "@/utils/progressBar";
@@ -54,53 +53,6 @@ const updateDiscordPresence = async (state: string, details: string) => {
     void logger.debug('Discord RPC update failed (may not be enabled)', 'updateDiscordPresence');
   }
 };
-type ProgressToastState = { title: string; percentage: number; complete: boolean };
-
-function createProgressStore(initial: ProgressToastState) {
-  let state = initial;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => state,
-    set: (next: ProgressToastState) => {
-      state = next;
-      listeners.forEach((l) => l());
-    },
-    subscribe: (cb: () => void) => {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    },
-  };
-}
-type ProgressStore = ReturnType<typeof createProgressStore>;
-
-function LiveProgressTitle({ store }: { store: ProgressStore }) {
-  const state = useSyncExternalStore(store.subscribe, store.get);
-  return <>{state.title}</>;
-}
-
-function LiveProgressBody({ store }: { store: ProgressStore }) {
-  const state = useSyncExternalStore(store.subscribe, store.get);
-  return <ToastProgressBar percentage={state.percentage} complete={state.complete} />;
-}
-
-function ToastProgressBar({ percentage, complete }: { percentage: number; complete: boolean }) {
-  return (
-    <div
-      className="mt-2 w-full h-2 rounded-full overflow-hidden"
-      style={{ background: complete ? 'rgba(34, 197, 94, 0.2)' : 'rgba(59, 130, 246, 0.2)' }}
-    >
-      <div
-        className="h-full rounded-full transition-all duration-500 ease-out"
-        style={{
-          width: `${percentage}%`,
-          backgroundColor: complete ? 'rgb(74, 222, 128)' : 'rgb(147, 197, 253)',
-          boxShadow: complete ? '0 0 8px rgba(74, 222, 128, 0.6)' : '0 0 8px rgba(147, 197, 253, 0.6)',
-        }}
-      />
-    </div>
-  );
-}
-
 type AssetDownloadProgress = {
   current: number;
   total: number;
@@ -123,7 +75,8 @@ const checkJavaInstalled = async (javaVersion: string): Promise<boolean> => {
 
 const ensureJavaInstalled = async (
   minecraftVersion: string,
-  setJavaProgress?: (progress: number) => void
+  setJavaProgress?: (progress: number) => void,
+  launchId?: number
 ): Promise<string> => {
   const javaVersion = await invoke<string>('get_required_java_version_command', {
     minecraftVersion,
@@ -165,10 +118,10 @@ const ensureJavaInstalled = async (
       cleanupListeners();
     });
     
-    await invoke<string>('download_java', { version: javaVersion });
+    await invoke<string>('download_java', { version: javaVersion, launchId });
     return javaVersion;
   } catch (error) {
-    void logger.error('Error downloading Java', error, 'ensureJavaInstalled');
+    if (error !== 'LAUNCH_CANCELLED') void logger.error('Error downloading Java', error, 'ensureJavaInstalled');
     await hideProgressBar();
     throw error;
   } finally {
@@ -180,19 +133,21 @@ const launchInstance = async (
   instance: any,
   currentAccount: Account | null,
   addToast: (message: string, type?: 'success' | 'error' | 'info', duration?: number) => void,
-  onComplete?: () => void,
+  signal: AbortSignal,
+  launchId: number,
   setIsDownloadingAssets?: (downloading: boolean) => void,
   setDownloadProgress?: Dispatch<SetStateAction<AssetDownloadProgress | null>>,
   onAuthError?: () => void
-): Promise<void> => {
+): Promise<boolean> => {
   let javaVersion = '';
 
   try {
-    javaVersion = await ensureJavaInstalled(instance.minecraft_version);
-
-    if (onComplete) {
-      onComplete();
-    }
+    javaVersion = await ensureJavaInstalled(instance.minecraft_version, percentage =>
+      setDownloadProgress?.({ current: percentage, total: 100, percentage, current_file: '', status: 'Downloading' }),
+      launchId
+    );
+    setDownloadProgress?.(null);
+    if (signal.aborted) return false;
 
     const javaPath = await invoke<string>('get_java_path', { version: javaVersion });
 
@@ -218,7 +173,7 @@ const launchInstance = async (
           if (onAuthError) {
             onAuthError();
           }
-          return;
+          return false;
         }
       } catch (error) {
         void logger.error('Error validating session', error, 'launchInstance');
@@ -226,7 +181,8 @@ const launchInstance = async (
     }
 
     const [minRam, maxRam] = await invoke<[number, number]>('load_ram_config');
-    
+    if (signal.aborted) return false;
+
     setIsDownloadingAssets?.(true);
     setDownloadProgress?.(null);
     void showIndeterminateProgressBar();
@@ -236,7 +192,8 @@ const launchInstance = async (
       minecraftVersion: instance.minecraft_version,
       accessToken: accessToken,
       minRamGb: minRam,
-      maxRamGb: maxRam
+      maxRamGb: maxRam,
+      launchId
     }, payload => setDownloadProgress?.(payload), () => {
       setDownloadProgress?.({ current: 100, total: 100, percentage: 100, current_file: '', status: 'Completed' });
       void sendNotificationSafe({
@@ -247,13 +204,12 @@ const launchInstance = async (
 
     if (setIsDownloadingAssets) setIsDownloadingAssets(false);
     if (setDownloadProgress) setDownloadProgress(null);
-    addToast(i18n.t('launched', { ns: 'instance', name: instance.name }), 'success');
     void logger.info(`Instance launched successfully: ${instance.name}`, 'launchInstance');
+    return true;
   } catch (error) {
-    void logger.error('Error launching instance', error, 'launchInstance');
-    if (onComplete) {
-      onComplete();
-    }
+    // Cancelling is not a failure; the button going back to Play says it all
+    const cancelled = signal.aborted;
+    if (!cancelled) void logger.error('Error launching instance', error, 'launchInstance');
 
     if (setIsDownloadingAssets) {
       setIsDownloadingAssets(false);
@@ -261,6 +217,8 @@ const launchInstance = async (
     if (setDownloadProgress) {
       setDownloadProgress(null);
     }
+
+    if (cancelled) return false;
 
     if (error && typeof error === 'string') {
       try {
@@ -270,7 +228,7 @@ const launchInstance = async (
           if (onAuthError) {
             onAuthError();
           }
-          return;
+          return false;
         }
       } catch {
       }
@@ -372,7 +330,6 @@ function App() {
   const devToolsOpenRef = useRef(false);
   const [currentAccount, setCurrentAccount] = useState<Account | null>(null);
   const [distribution, setDistribution] = useState<DistributionManifest | null>(null);
-  const [selectedInstance, setSelectedInstance] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [showLoader, setShowLoader] = useState(false);
   const [loaderText, setLoaderText] = useState(() => i18n.t('signingIn', { ns: 'auth' }));
@@ -386,6 +343,7 @@ function App() {
   const [isDownloadingAssets, setIsDownloadingAssets] = useState(false);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
   const [updateDialogState, setUpdateDialogState] = useState<{ isDownloadReady: boolean; hasUpdateAvailable: boolean; version: string | null } | null>(null);
+  const loaderOverlay = usePresence(showLoader);
   const initialized = useRef(false);
 
   const [updateDownloadProgress, setUpdateDownloadProgress] = useState<number | null>(null);
@@ -393,94 +351,68 @@ function App() {
   const [updateReadyVersion, setUpdateReadyVersion] = useState<string | null>(null);
   const [closeDialogOpen, setCloseDialogOpen] = useState(false);
 
-  const assetsToastIdRef = useRef<string | null>(null);
-  const assetsToastStoreRef = useRef<ProgressStore | null>(null);
-  const updateDownloadToastIdRef = useRef<string | null>(null);
-  const updateDownloadToastStoreRef = useRef<ProgressStore | null>(null);
-  const updateReadyToastIdRef = useRef<string | null>(null);
+
+  // On the play screen the button itself shows the download
+  const onPlayScreen = !!currentAccount && !settingsOpen && !skinViewOpen;
+  useEffect(() => {
+    if (!downloadProgress || onPlayScreen) {
+      toastStore.remove('assets');
+      return;
+    }
+    const complete = downloadProgress.status === 'Completed';
+    toastStore.show({
+      id: 'assets',
+      type: complete ? 'success' : 'info',
+      title: complete ? t('instance:assetsDownloaded') : t('instance:downloadingAssetsShort'),
+      progress: downloadProgress.percentage,
+      duration: Infinity,
+      onDismiss: () => setDownloadProgress(null),
+    });
+  }, [downloadProgress, onPlayScreen, t]);
 
   useEffect(() => {
-    if (downloadProgress) {
-      const complete = downloadProgress.status === 'Completed';
-      const title = complete ? t('instance:assetsDownloaded') : t('instance:downloadingAssetsShort');
-      if (assetsToastStoreRef.current) {
-        assetsToastStoreRef.current.set({ title, percentage: downloadProgress.percentage, complete });
-      } else {
-        const store = createProgressStore({ title, percentage: downloadProgress.percentage, complete });
-        assetsToastStoreRef.current = store;
-        assetsToastIdRef.current = toast({
-          title: <LiveProgressTitle store={store} />,
-          description: <LiveProgressBody store={store} />,
-          variant: 'info',
-          duration: Infinity,
-          dismissible: true,
-          style: { accent: 'rgb(59, 130, 246)' },
-          onDismiss: () => setDownloadProgress(null),
-        });
-      }
-    } else if (assetsToastIdRef.current) {
-      toast.dismiss(assetsToastIdRef.current);
-      assetsToastIdRef.current = null;
-      assetsToastStoreRef.current = null;
+    // Settings already shows update progress inline
+    if (settingsOpen || updateDownloadProgress === null || !updateDownloadVersion) {
+      toastStore.remove('update-download');
+      return;
     }
-  }, [downloadProgress, t]);
+    toastStore.show({
+      id: 'update-download',
+      type: 'info',
+      title: t('updater:newUpdateDownloading'),
+      description: t('updater:version', { version: updateDownloadVersion }),
+      progress: updateDownloadProgress,
+      duration: Infinity,
+      onDismiss: () => {
+        setUpdateDownloadProgress(null);
+        setUpdateDownloadVersion(null);
+      },
+    });
+  }, [updateDownloadProgress, updateDownloadVersion, settingsOpen, t]);
 
   useEffect(() => {
-    if (updateDownloadProgress !== null && updateDownloadVersion) {
-      const complete = updateDownloadProgress >= 100;
-      const title = t('updater:newUpdateDownloading');
-      if (updateDownloadToastStoreRef.current) {
-        updateDownloadToastStoreRef.current.set({ title, percentage: updateDownloadProgress, complete });
-      } else {
-        const store = createProgressStore({ title, percentage: updateDownloadProgress, complete });
-        updateDownloadToastStoreRef.current = store;
-        updateDownloadToastIdRef.current = toast({
-          title: <LiveProgressTitle store={store} />,
-          description: <LiveProgressBody store={store} />,
-          variant: 'info',
-          duration: Infinity,
-          dismissible: true,
-          style: { accent: 'rgb(59, 130, 246)' },
-          onDismiss: () => {
-            setUpdateDownloadProgress(null);
-            setUpdateDownloadVersion(null);
-          },
-        });
-      }
-    } else if (updateDownloadToastIdRef.current) {
-      toast.dismiss(updateDownloadToastIdRef.current);
-      updateDownloadToastIdRef.current = null;
-      updateDownloadToastStoreRef.current = null;
+    if (settingsOpen || !updateReadyVersion) {
+      toastStore.remove('update-ready');
+      return;
     }
-  }, [updateDownloadProgress, updateDownloadVersion, t]);
-
-  useEffect(() => {
-    if (updateReadyVersion) {
-      updateReadyToastIdRef.current = toast({
-        title: t('updater:newUpdateReady'),
-        description: t('updater:version', { version: updateReadyVersion }),
-        variant: 'default',
-        duration: Infinity,
-        dismissible: true,
-        style: { accent: 'rgb(168, 85, 247)' },
-        actions: [{
-          label: t('updater:dialog.installNow'),
-          onClick: () => {
-            setScrollToUpdates(true);
-            setSettingsOpen(true);
-            setSelectedInstance(null);
-            setSkinViewOpen(false);
-            setUpdateReadyVersion(null);
-          },
-        }],
-        onDismiss: () => setUpdateReadyVersion(null),
-      });
-    } else if (updateReadyToastIdRef.current) {
-      toast.dismiss(updateReadyToastIdRef.current);
-      updateReadyToastIdRef.current = null;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [updateReadyVersion, t]);
+    toastStore.show({
+      id: 'update-ready',
+      type: 'success',
+      title: t('updater:newUpdateReady'),
+      description: t('updater:version', { version: updateReadyVersion }),
+      duration: Infinity,
+      action: {
+        label: t('updater:dialog.installNow'),
+        onClick: () => {
+          setScrollToUpdates(true);
+          setSettingsOpen(true);
+          setSkinViewOpen(false);
+          setUpdateReadyVersion(null);
+        },
+      },
+      onDismiss: () => setUpdateReadyVersion(null),
+    });
+  }, [updateReadyVersion, settingsOpen, t]);
 
   useEffect(() => {
     void logger.info('Application started', 'APP');
@@ -721,19 +653,22 @@ function App() {
     }
   }, [accounts.length, isLoginVisible]);
 
-  // Update Discord presence when the view changes
+  // Discord shows "playing" only while the game is actually running
+  const [isPlaying, setIsPlaying] = useState(false);
   useEffect(() => {
-    const updatePresence = async () => {
-      if (selectedInstance) {
-        const instanceName = mainInstance?.name || t('instance:unknown');
-        await updateDiscordPresence(`Jugando ${instanceName}`, '');
-      } else {
-        await updateDiscordPresence(t('common:discordPresence.inClient'), '');
-      }
+    const started = () => setIsPlaying(true);
+    window.addEventListener('last_played_updated', started);
+    const unlisten = listenScoped('minecraft_exited', () => setIsPlaying(false));
+    return () => {
+      window.removeEventListener('last_played_updated', started);
+      unlisten();
     };
+  }, []);
 
-    updatePresence();
-  }, [selectedInstance, currentAccount]);
+  useEffect(() => {
+    const instanceName = distribution?.instances[0]?.name || t('instance:unknown');
+    void updateDiscordPresence(isPlaying ? `Jugando ${instanceName}` : t('common:discordPresence.inClient'), '');
+  }, [isPlaying, currentAccount]);
 
   useEffect(() => {
     if (accounts.length === 0) return;
@@ -779,23 +714,13 @@ function App() {
     ? distribution.instances.find(inst => inst.id === 'valthorne') || distribution.instances[0] || null
     : null;
 
-  const handlePlay = () => {
-    setSkinViewOpen(false);
-    setSettingsOpen(false);
-    if (mainInstance) {
-      setSelectedInstance(mainInstance.id);
-    }
-  };
-
   const handleGoHome = () => {
     setSkinViewOpen(false);
     setSettingsOpen(false);
-    setSelectedInstance(null);
   };
 
   const handleAddAccount = async () => {
     setCurrentAccount(null);
-    setSelectedInstance(null);
     setSkinViewOpen(false);
     setSettingsOpen(false);
     setIsLoginVisible(true);
@@ -869,8 +794,6 @@ function App() {
       setAccounts(updatedAccounts);
       addToast(t('auth:loggedOut'), 'info');
     }
-
-    setSelectedInstance(null);
     setSkinViewOpen(false);
     setSettingsOpen(false);
   };
@@ -878,12 +801,10 @@ function App() {
   const handleSettingsToggle = () => {
     if (!settingsOpen) {
       setSkinViewOpen(false);
-      setSelectedInstance(null);
       setScrollToUpdates(false);
       setSettingsOpen(true);
     } else {
       setSettingsOpen(false);
-      setSelectedInstance(null);
       setScrollToUpdates(false);
     }
   };
@@ -891,11 +812,9 @@ function App() {
   const handleSkinToggle = () => {
     if (!skinViewOpen) {
       setSettingsOpen(false);
-      setSelectedInstance(null);
       setSkinViewOpen(true);
     } else {
       setSkinViewOpen(false);
-      setSelectedInstance(null);
     }
   };
 
@@ -911,7 +830,6 @@ function App() {
         ? previous
         : manifest
     );
-    return manifest.distribution.version;
   };
 
   // Polls only while the window is visible, and catches up when the user comes back to it.
@@ -936,8 +854,7 @@ function App() {
 
   const handleReloadDistribution = async () => {
     try {
-      const version = await refreshDistribution();
-      addToast(t('instance:distributionReloaded', { version }), 'success');
+      await refreshDistribution();
     } catch (error) {
       void logger.error('Error reloading distribution', error, 'handleReloadDistribution');
       addToast(t('instance:distributionFailed'), 'error');
@@ -950,8 +867,6 @@ function App() {
       const manifest = await invoke<DistributionManifest>('load_distribution_manifest');
       setDistribution(manifest);
       setDistributionLoaded(true);
-
-      addToast(t('instance:distributionLoaded'), 'success');
     } catch (error) {
       if (retryCount === 0) {
         addToast(t('instance:distributionFailed'), 'error');
@@ -1082,7 +997,7 @@ function App() {
 
 
   return (
-    <div className="h-screen bg-gradient-to-br from-black via-[#0a0a0a] to-black flex relative overflow-hidden">
+    <div className="relative flex h-screen overflow-hidden bg-background">
           {currentAccount && (
                <Sidebar
                  onHomeSelect={handleGoHome}
@@ -1091,13 +1006,13 @@ function App() {
                  currentUser={currentAccount.user}
                  settingsOpen={settingsOpen}
                  skinOpen={skinViewOpen}
-                 isHome={!selectedInstance && !settingsOpen && !skinViewOpen}
+                 isHome={!settingsOpen && !skinViewOpen}
                />
           )}
 
           <div className={`flex-1 flex flex-col min-h-0 ${currentAccount ? 'ml-20' : ''}`}>
             {accounts.length > 0 && (
-              <div className="absolute top-4 right-4 z-50">
+              <div className="absolute right-6 top-6 z-50">
                 <UserProfile
                   accounts={accounts}
                   currentAccount={currentAccount}
@@ -1108,38 +1023,14 @@ function App() {
               </div>
             )}
 
-                 <main className={`flex-1 min-h-0 relative transition-all duration-500 ease-out ${isTransitioning ? 'opacity-0 scale-95' : 'opacity-100 scale-100'}`}>
+                 <main className={`relative min-h-0 flex-1 transition-opacity duration-200 ${isTransitioning ? 'opacity-0' : 'opacity-100'}`}>
                   {!currentAccount ? (
-                <div className={`flex items-center justify-center h-full transition-all duration-500 ease-out ${isLoginVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'}`}>
-                  <div className="text-center group animate-fade-in-up">
-                    <div className={`mb-10 transition-all duration-500 delay-200 ${isLoginVisible ? 'opacity-100 scale-100' : 'opacity-0 scale-95'}`}>
-                      <div className="p-12 inline-block">
-                        <img
-                          src={valthorneLogoFullText}
-                          alt="Valthorne"
-                          className="w-[28rem] max-w-full h-auto mx-auto object-contain transition-all duration-500 group-hover:brightness-110 group-hover:contrast-110 group-hover:drop-shadow-[0_0_40px_rgba(212,175,55,0.4)] group-hover:scale-105 select-none"
-                        />
-                      </div>
-                    </div>
-                    <div className={`inline-block transition-all duration-500 delay-400 ${isLoginVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'}`}>
-                <div className="inline-block hover:scale-105 transition-transform duration-300 ease-out">
-                <BorderBeam size="md" colorVariant="sunset" theme="dark" borderRadius={16}>
-                  <Button
-                        onClick={handleMicrosoftAuth}
-                        disabled={isLoading}
-                        className="relative glass-light hover:bg-white/10 text-white border-2 border-white/20 hover:border-[#d4af37]/50
-                                 rounded-2xl px-16 py-6 text-2xl font-semibold transition-all duration-300 ease-out
-                                 shadow-2xl hover:shadow-[0_0_30px_rgba(212,175,55,0.3)] group overflow-hidden min-w-[380px]
-                                 hover:scale-100 neon-glow-cyan-hover"
-                      >
-                        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-[#d4af37]/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-                        <img src={microsoftIcon} alt="Microsoft" className="w-8 h-8 mr-3 relative z-10" />
-                        <span className="relative z-10 font-heading tracking-wide">{t('auth:signIn')}</span>
+                <div className={`flex h-full flex-col items-center justify-center gap-12 p-8 transition-opacity duration-300 ${isLoginVisible ? 'opacity-100' : 'opacity-0'}`}>
+                  <img src={valthorneLogoFullText} alt="Valthorne" className="w-[24rem] max-w-full select-none object-contain" />
+                  <Button variant="hero" size="hero" onClick={handleMicrosoftAuth} disabled={isLoading} className="w-[26rem] gap-4">
+                    <img src={microsoftIcon} alt="" className="h-7 w-7" />
+                    {t('auth:signIn')}
                   </Button>
-                </BorderBeam>
-                </div>
-              </div>
-            </div>
                 </div>
                ) : skinViewOpen ? (
                  <SkinManager
@@ -1151,75 +1042,52 @@ function App() {
                    addToast={addToast}
                    scrollToUpdates={scrollToUpdates}
                  />
-               ) : !distribution ? (
-                <div className="flex items-center justify-center h-full">
-                  <Loader text={t('instance:loadingDistribution')} variant="orbital" showReloadAfter={30} />
-            </div>
-               ) : !selectedInstance ? (
-                 <HomeScreen
-                   instanceName={mainInstance?.name || ''}
-                   onPlay={handlePlay}
-                   addToast={addToast}
-                 />
+               ) : !distribution || !mainInstance ? (
+                <div className="flex h-full items-center justify-center">
+                  <Loader text={t('instance:loadingDistribution')} showReloadAfter={30} />
+                </div>
                ) : (
-                 <div className="h-full">
                    <InstanceView
-                     instanceId={selectedInstance}
+                     instanceId={mainInstance.id}
                      distribution={distribution}
                      onReloadDistribution={handleReloadDistribution}
                      isJavaInstalling={showLoader || isDownloadingAssets}
-                     onLaunch={async (instance: any) => {
-                       if (isDownloadingAssets) {
-                         setLoaderText(t('instance:downloadingAssets'));
-                       } else {
-                         setLoaderText(t('instance:starting'));
-                       }
-                       setShowLoader(true);
-
-                       await launchInstance(
+                     progress={downloadProgress?.percentage ?? null}
+                     onLaunch={(instance: any, signal: AbortSignal, launchId: number) =>
+                       launchInstance(
                          instance,
                          currentAccount,
                          addToast,
-                         () => {
-                           setShowLoader(false);
-                           setLoaderText(t('auth:signingIn'));
-                         },
+                         signal,
+                         launchId,
                          setIsDownloadingAssets,
                          setDownloadProgress,
                          () => {
                            setCurrentAccount(null);
                            setIsLoginVisible(true);
                         }
-                       );
-                     }}
+                       )
+                     }
                    />
-          </div>
-        )}
+               )}
              </main>
       </div>
 
 
-      {showLoader && (
-        <div className={`blur-overlay transition-all duration-500 ${isTransitioning ? 'opacity-0 scale-110' : 'opacity-100 scale-100'}`}>
+      {loaderOverlay.mounted && (
+        <div data-closing={loaderOverlay.closing || undefined} className="overlay-motion fixed inset-0 z-50 flex items-center justify-center bg-black/90">
           <Loader text={loaderText} />
         </div>
       )}
 
-      <Toaster position="bottom-right" theme="dark" duration={5000} />
+      <Toaster />
 
       {/* Update Dialog */}
       {updateDialogState && (
         <Modal
           open={updateDialogOpen}
           onClose={() => setUpdateDialogOpen(false)}
-          accent={updateDialogState.isDownloadReady ? 'green' : 'gold'}
-          icon={
-            updateDialogState.isDownloadReady ? (
-              <CircleCheck className="w-10 h-10 text-green-400" style={{ filter: 'drop-shadow(0 0 8px rgba(34, 197, 94, 0.6))' }} />
-            ) : (
-              <RefreshCw className="w-10 h-10 text-[#e8cf7a]" style={{ filter: 'drop-shadow(0 0 8px rgba(212, 175, 55, 0.6))' }} />
-            )
-          }
+          icon={<Download />}
           title={updateDialogState.isDownloadReady ? t('updater:dialog.readyTitle') : t('updater:dialog.availableTitle')}
           description={
             updateDialogState.isDownloadReady
@@ -1231,6 +1099,7 @@ function App() {
               ? [
                   {
                     label: t('updater:dialog.installNow'),
+                    icon: <RotateCw className="h-4 w-4" />,
                     variant: 'primary',
                     onClick: async () => {
                       setUpdateDialogOpen(false);
@@ -1251,6 +1120,7 @@ function App() {
               : [
                   {
                     label: t('updater:dialog.download'),
+                    icon: <Download className="h-4 w-4" />,
                     variant: 'primary',
                     onClick: async () => {
                       setUpdateDialogOpen(false);
@@ -1286,8 +1156,8 @@ function App() {
       <Modal
         open={closeDialogOpen}
         onClose={() => setCloseDialogOpen(false)}
-        accent="red"
-        icon={<TriangleAlert className="w-10 h-10 text-red-400" style={{ filter: 'drop-shadow(0 0 8px rgba(239, 68, 68, 0.6))' }} />}
+        tone="danger"
+        icon={<TriangleAlert />}
         title={t('common:closeDialog.title')}
         description={t('common:closeDialog.body')}
         actions={[
@@ -1304,6 +1174,7 @@ function App() {
           },
           {
             label: t('common:cancel'),
+            icon: <X className="h-4 w-4" />,
             variant: 'secondary',
             onClick: () => setCloseDialogOpen(false),
           },

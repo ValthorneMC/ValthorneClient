@@ -103,10 +103,10 @@ pub async fn install(version: &str, progress: Progress) -> Result<(), String> {
     let target = crate::utils::java_runtime_dir(&version);
     progress(0, "Downloading Java");
     let url = java_download_url(&version).await?;
-    if let Err(error) = download_archive(&url, &archive, &progress).await {
-        let _ = tokio::fs::remove_file(&archive).await;
-        return Err(error);
-    }
+    let discard = crate::utils::Discard::new(archive.clone());
+    download_archive(&url, &archive, &progress).await?;
+    // From here the extraction worker owns the archive, even if the caller goes away.
+    discard.keep();
 
     progress(85, "Extracting Java");
     finish_install(archive, staging, target, progress.clone(), guard).await?;

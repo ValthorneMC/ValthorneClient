@@ -56,13 +56,16 @@
     "hint": "Shows the client status on your Discord profile",
     "enabled": "Enabled",
     "disabled": "Disabled",
-    "toastEnabled": "Discord RPC enabled",
-    "toastDisabled": "Discord RPC disabled",
     "toastFailed": "Could not change the Discord RPC state"
   },
   "performance": {
     "title": "Performance",
     "animatedBackgrounds": "Animated backgrounds",
-    "backgroundHint": "Off by default to reduce resource use. When enabled, they pause while the window is unfocused."
+    "backgroundHint": "They pause while the window is unfocused. Turn them off to reduce resource use."
+  },
+  "sections": {
+    "general": "General",
+    "game": "Game",
+    "updates": "Updates"
   }
 }

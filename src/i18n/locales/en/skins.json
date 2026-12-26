@@ -28,7 +28,6 @@
     "tooLarge": "The file must be smaller than 24KB",
     "saved": "Skin saved",
     "uploadFailed": "Error: {{message}}",
-    "applied": "Skin applied",
     "rateLimited": "Rate limited. Skin applied locally",
     "sessionExpiredLocal": "Session expired. Skin applied locally",
     "imported": "Skin imported into your library",

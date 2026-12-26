@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 
 export type SkeletonLayout = 'settings' | 'instance' | 'skins';
 
-const surface = 'rounded-2xl border border-white/[0.06] bg-white/[0.025]';
+const surface = 'rounded-xl border bg-card';
 const line = 'rounded-full bg-white/[0.07]';
 
 export function ViewSkeleton({ layout = 'settings' }: { layout?: SkeletonLayout }) {
@@ -16,7 +16,7 @@ export function ViewSkeleton({ layout = 'settings' }: { layout?: SkeletonLayout 
               <div className={`${line} h-16 w-2/5 max-w-sm opacity-40`} />
             </div>
             <div className="flex gap-4"><div className={`${surface} h-10 w-28`} /><div className={`${surface} h-10 w-24`} /></div>
-            <div className={`${surface} h-20 w-full max-w-xs border-[#d4af37]/15 bg-[#d4af37]/[0.025]`} />
+            <div className={`${surface} h-20 w-full max-w-xs`} />
             <div className={`${line} h-3 w-24 opacity-40`} />
           </div>
         ) : layout === 'skins' ? (
@@ -32,8 +32,7 @@ export function ViewSkeleton({ layout = 'settings' }: { layout?: SkeletonLayout 
         ) : (
           <div className="h-full px-8 pt-8">
             <div className={`${line} mb-8 h-9 w-48`} />
-            <div className="mb-8 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
-            <div className="mx-auto flex max-w-4xl flex-col gap-6">
+                        <div className="mx-auto flex max-w-2xl flex-col gap-6">
               {[0, 1, 2].map(index => <div key={index} className={`${surface} p-6`}><div className={`${line} mb-5 h-6 w-40`} /><div className={`${line} mb-5 h-3 w-2/3 opacity-50`} /><div className="flex gap-3"><div className={`${surface} h-10 w-28`} /><div className={`${surface} h-10 w-28`} /></div></div>)}
             </div>
           </div>

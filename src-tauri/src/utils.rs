@@ -331,3 +331,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&java);
     }
 }
+
+/// Deletes a half-written file unless `keep` is called, including when a cancelled
+/// download is dropped midway. Harmless once the file has been renamed away.
+pub(crate) struct Discard(Option<std::path::PathBuf>);
+
+impl Discard {
+    pub(crate) fn new(path: std::path::PathBuf) -> Self {
+        Self(Some(path))
+    }
+    pub(crate) fn keep(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Discard {
+    fn drop(&mut self) {
+        if let Some(path) = &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
